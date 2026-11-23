@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import xyz.mpv.rex.BuildConfig
+import xyz.mpv.rex.R
 import xyz.mpv.rex.domain.media.model.Video
 import xyz.mpv.rex.ui.player.PlayerActivity
 import xyz.mpv.rex.ui.player.HeadlessPlaybackController
@@ -175,6 +176,7 @@ object MediaUtils : KoinComponent {
       }
       else -> false
     }
+    intent.putExtra("is_audio", isAudio)
 
     // Direct mini player mode: start headless playback in the bottom bar for audio files
     if (playerPreferences.playInMiniPlayerDirectly.get() && isAudio) {
@@ -203,9 +205,14 @@ object MediaUtils : KoinComponent {
       }
     }
 
+    val animOptions = if (isAudio) {
+      ActivityOptions.makeCustomAnimation(context, R.anim.player_slide_in_bottom, R.anim.player_stay)
+    } else {
+      ActivityOptions.makeCustomAnimation(context, android.R.anim.fade_in, 0)
+    }
     context.startActivity(
       intent,
-      ActivityOptions.makeCustomAnimation(context, android.R.anim.fade_in, 0).toBundle()
+      animOptions.toBundle()
     )
   }
 
@@ -259,6 +266,7 @@ object MediaUtils : KoinComponent {
     
     // Pass title for the first video
     intent.putExtra("title", firstVideo.displayName)
+    intent.putExtra("is_audio", firstVideo.isAudio)
 
     // Direct mini player mode: start headless playback with the full playlist for audio files.
     if (playerPreferences.playInMiniPlayerDirectly.get() && firstVideo.isAudio) {
@@ -276,9 +284,14 @@ object MediaUtils : KoinComponent {
       return
     }
 
+    val animOptions = if (firstVideo.isAudio) {
+      ActivityOptions.makeCustomAnimation(context, R.anim.player_slide_in_bottom, R.anim.player_stay)
+    } else {
+      ActivityOptions.makeCustomAnimation(context, android.R.anim.fade_in, 0)
+    }
     context.startActivity(
       intent,
-      ActivityOptions.makeCustomAnimation(context, android.R.anim.fade_in, 0).toBundle()
+      animOptions.toBundle()
     )
   }
 

@@ -28,6 +28,8 @@ import xyz.mpv.rex.domain.browser.FileSystemItem
 import xyz.mpv.rex.ui.browser.cards.FolderCard
 import xyz.mpv.rex.ui.browser.cards.PlaylistCard
 import xyz.mpv.rex.ui.browser.cards.VideoCard
+import xyz.mpv.rex.ui.browser.miniplayer.MiniPlayerState
+import xyz.mpv.rex.ui.browser.miniplayer.MiniPlayerStateManager
 import xyz.mpv.rex.ui.browser.videolist.VideoWithPlaybackInfo
 import xyz.mpv.rex.preferences.UiSettings
 import org.koin.compose.koinInject
@@ -709,6 +711,41 @@ private fun <T> ExplorerItemCard(
 ) {
   val lastPlayedVideoPathsInFolder = LocalLastPlayedVideoPathsInFolder.current
   val recentlyPlayedFilePaths = LocalRecentlyPlayedFilePaths.current
+  val miniPlayerStateManager = koinInject<MiniPlayerStateManager>()
+  val miniPlayerState by miniPlayerStateManager.state.collectAsState()
+
+  val isVideoPlaying = remember(item, miniPlayerState) {
+    val state = miniPlayerState
+    val video = when (item) {
+      is Video -> item
+      is VideoWithPlaybackInfo -> item.video
+      is RecentlyPlayedItem.VideoItem -> item.video
+      is FileSystemItem.VideoFile -> item.video
+      is PlaylistVideoItem -> item.video
+      else -> null
+    }
+    if (video != null && state.isPlaybackActive) {
+      val activePath = state.videoPath
+      if (activePath != null) {
+        val videoPath = video.path.ifBlank { video.uri.toString() }
+        if (activePath == videoPath || activePath == video.uri.toString()) {
+          true
+        } else {
+          val cleanActive = if (activePath.startsWith("file://")) activePath.removePrefix("file://") else activePath
+          val cleanVideo = if (videoPath.startsWith("file://")) videoPath.removePrefix("file://") else videoPath
+          cleanActive == cleanVideo ||
+            cleanActive.endsWith("/" + video.displayName) ||
+            cleanActive.endsWith("/" + video.title)
+        }
+      } else {
+        false
+      }
+    } else {
+      false
+    }
+  }
+  val isPlaybackPaused = isVideoPlaying && miniPlayerState.isPaused
+
   when (item) {
     is VideoFolder -> {
       val isRecentlyPlayed = recentlyPlayedFilePaths.any { path ->
@@ -753,7 +790,9 @@ private fun <T> ExplorerItemCard(
         showSubtitleIndicator = showSubtitleIndicator,
         isOldAndUnplayed = isOldAndUnplayed,
         isWatched = isWatched,
-        isRecentlyPlayed = isRecentlyPlayed
+        isRecentlyPlayed = isRecentlyPlayed,
+        isPlaying = isVideoPlaying,
+        isPlaybackPaused = isPlaybackPaused,
       )
     }
     is VideoWithPlaybackInfo -> {
@@ -773,7 +812,9 @@ private fun <T> ExplorerItemCard(
         isWatched = item.isWatched,
         isOldAndUnplayed = item.isOldAndUnplayed,
         isNeverPlayed = item.isNeverPlayed,
-        isRecentlyPlayed = isRecentlyPlayed
+        isRecentlyPlayed = isRecentlyPlayed,
+        isPlaying = isVideoPlaying,
+        isPlaybackPaused = isPlaybackPaused,
       )
     }
     is PlaylistWithCount -> {
@@ -804,7 +845,9 @@ private fun <T> ExplorerItemCard(
         showSubtitleIndicator = showSubtitleIndicator,
         progressPercentage = item.progress,
         isWatched = item.isWatched,
-        isRecentlyPlayed = isRecentlyPlayed
+        isRecentlyPlayed = isRecentlyPlayed,
+        isPlaying = isVideoPlaying,
+        isPlaybackPaused = isPlaybackPaused,
       )
     }
     is RecentlyPlayedItem.PlaylistItem -> {
@@ -877,7 +920,9 @@ private fun <T> ExplorerItemCard(
         isOldAndUnplayed = isOldAndUnplayed,
         isWatched = isWatched,
         isNeverPlayed = videoPlaybackProgress[item.video.id] == null,
-        isRecentlyPlayed = isRecentlyPlayed
+        isRecentlyPlayed = isRecentlyPlayed,
+        isPlaying = isVideoPlaying,
+        isPlaybackPaused = isPlaybackPaused,
       )
     }
     is PlaylistVideoItem -> {
@@ -890,7 +935,9 @@ private fun <T> ExplorerItemCard(
         onThumbClick = onThumbClick,
         isGridMode = isGridMode,
         gridColumns = columns,
-        showSubtitleIndicator = showSubtitleIndicator
+        showSubtitleIndicator = showSubtitleIndicator,
+        isPlaying = isVideoPlaying,
+        isPlaybackPaused = isPlaybackPaused,
       )
     }
   }

@@ -48,6 +48,15 @@ enum class SingleActionGesture(
   PlaylistPrev(R.string.pref_gesture_media_previous),
 }
 
+enum class SwipeDownSensitivity(
+  @StringRes val titleRes: Int,
+  val thresholdDp: Float,
+) {
+  Low(R.string.pref_gesture_sensitivity_low, 140f),
+  Medium(R.string.pref_gesture_sensitivity_medium, 85f),
+  High(R.string.pref_gesture_sensitivity_high, 45f),
+}
+
 enum class CustomKeyCodes(
   val keyCode: String,
 ) {

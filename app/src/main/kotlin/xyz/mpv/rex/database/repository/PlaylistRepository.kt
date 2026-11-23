@@ -41,7 +41,24 @@ class PlaylistRepository(private val playlistDao: PlaylistDao) {
   fun observePlaylistById(playlistId: Int): Flow<PlaylistEntity?> = playlistDao.observePlaylistById(playlistId)
 
   // Playlist item operations
-  suspend fun addItemToPlaylist(playlistId: Int, filePath: String, fileName: String) {
+  suspend fun getFilePathsInPlaylist(playlistId: Int): List<String> = playlistDao.getFilePathsInPlaylist(playlistId)
+
+  suspend fun getPlaylistIdsContainingFile(filePath: String): List<Int> = playlistDao.getPlaylistIdsContainingFile(filePath)
+
+  fun observePlaylistIdsContainingFile(filePath: String): Flow<List<Int>> = playlistDao.observePlaylistIdsContainingFile(filePath)
+
+  suspend fun getPlaylistIdsContainingFiles(filePaths: List<String>): List<Int> = playlistDao.getPlaylistIdsContainingFiles(filePaths)
+
+  fun observePlaylistIdsContainingFiles(filePaths: List<String>): Flow<List<Int>> = playlistDao.observePlaylistIdsContainingFiles(filePaths)
+
+  fun observePlaylistIdsContainingAllFiles(filePaths: List<String>, fileCount: Int): Flow<List<Int>> =
+    playlistDao.observePlaylistIdsContainingAllFiles(filePaths, fileCount)
+
+  suspend fun addItemToPlaylist(playlistId: Int, filePath: String, fileName: String): Boolean {
+    val existing = playlistDao.getFilePathsInPlaylist(playlistId).toSet()
+    if (filePath in existing) {
+      return false
+    }
     val maxPosition = playlistDao.getMaxPosition(playlistId) ?: -1
     playlistDao.insertPlaylistItem(
       PlaylistItemEntity(
@@ -56,12 +73,18 @@ class PlaylistRepository(private val playlistDao: PlaylistDao) {
     getPlaylistById(playlistId)?.let { playlist ->
       updatePlaylist(playlist)
     }
+    return true
   }
 
-  suspend fun addItemsToPlaylist(playlistId: Int, items: List<Pair<String, String>>) {
+  suspend fun addItemsToPlaylist(playlistId: Int, items: List<Pair<String, String>>): Int {
+    val existing = playlistDao.getFilePathsInPlaylist(playlistId).toSet()
+    val newItems = items.filter { (path, _) -> path !in existing }
+    if (newItems.isEmpty()) {
+      return 0
+    }
     val maxPosition = playlistDao.getMaxPosition(playlistId) ?: -1
     val now = System.currentTimeMillis()
-    val playlistItems = items.mapIndexed { index, (filePath, fileName) ->
+    val playlistItems = newItems.mapIndexed { index, (filePath, fileName) ->
       PlaylistItemEntity(
         playlistId = playlistId,
         filePath = filePath,
@@ -75,6 +98,7 @@ class PlaylistRepository(private val playlistDao: PlaylistDao) {
     getPlaylistById(playlistId)?.let { playlist ->
       updatePlaylist(playlist)
     }
+    return newItems.size
   }
 
   suspend fun removeItemFromPlaylist(item: PlaylistItemEntity) {

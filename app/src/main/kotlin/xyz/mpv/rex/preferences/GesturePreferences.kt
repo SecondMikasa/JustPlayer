@@ -3,6 +3,7 @@ package xyz.mpv.rex.preferences
 import xyz.mpv.rex.preferences.preference.PreferenceStore
 import xyz.mpv.rex.preferences.preference.getEnum
 import xyz.mpv.rex.ui.player.SingleActionGesture
+import xyz.mpv.rex.ui.player.SwipeDownSensitivity
 
 class GesturePreferences(
   preferenceStore: PreferenceStore,
@@ -26,4 +27,6 @@ class GesturePreferences(
   val hasLockedSpeedBefore = preferenceStore.getBoolean("has_locked_speed_before", false)
   val subtitlePosHintShownCount = preferenceStore.getInt("subtitle_pos_hint_shown_count", 0)
   val hasDraggedSubtitleBefore = preferenceStore.getBoolean("has_dragged_subtitle_before", false)
+  val swipeDownToDismissAudio = preferenceStore.getBoolean("swipe_down_to_dismiss_audio", true)
+  val swipeDownDismissSensitivity = preferenceStore.getEnum("swipe_down_dismiss_sensitivity", SwipeDownSensitivity.Medium)
 }

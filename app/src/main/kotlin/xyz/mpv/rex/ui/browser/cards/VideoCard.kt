@@ -73,6 +73,8 @@ fun VideoCard(
   isOldAndUnplayed: Boolean = false,
   isWatched: Boolean = false,
   isNeverPlayed: Boolean = false,
+  isPlaying: Boolean = false,
+  isPlaybackPaused: Boolean = false,
   onThumbClick: (() -> Unit)? = null,
   isGridMode: Boolean = false,
   gridColumns: Int = 1,
@@ -141,6 +143,8 @@ fun VideoCard(
     isRecentlyPlayed = isRecentlyPlayed,
     isNeverPlayed = isNeverPlayed,
     isWatched = isWatched,
+    isPlaying = isPlaying,
+    isPlaybackPaused = isPlaybackPaused,
     isGridMode = isGridMode,
     gridColumns = gridColumns,
     progressPercentage = if (uiSettings.showProgressBar) progressPercentage else null,
@@ -165,8 +169,8 @@ fun VideoCard(
           )
         }
       }
-      // Duration overlay (only inside thumbnail if thumbnail is large enough)
-      if (showDurationInOverlay && video.durationFormatted.isNotBlank() && video.durationFormatted != "00:00") {
+      // Duration overlay (only inside thumbnail if thumbnail is large enough and duration is positive)
+      if (showDurationInOverlay && video.duration > 0 && video.durationFormatted.isNotBlank() && video.durationFormatted != "00:00" && video.durationFormatted != "0s") {
         Box(
           modifier = Modifier
             .align(Alignment.BottomEnd)
@@ -201,8 +205,8 @@ fun VideoCard(
       }
     },
     chipsContent = {
-      // Show duration as a chip if thumbnail is too small for overlay
-      if (!showDurationInOverlay && video.durationFormatted.isNotBlank() && video.durationFormatted != "00:00") {
+      // Show duration as a chip if thumbnail is too small for overlay and duration is positive
+      if (!showDurationInOverlay && video.duration > 0 && video.durationFormatted.isNotBlank() && video.durationFormatted != "00:00" && video.durationFormatted != "0s") {
         MediaMetadataChip(
           text = video.durationFormatted,
           icon = Icons.Filled.AccessTime,

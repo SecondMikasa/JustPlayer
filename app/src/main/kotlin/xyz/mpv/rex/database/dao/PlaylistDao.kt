@@ -60,6 +60,24 @@ interface PlaylistDao {
   @Query("SELECT * FROM PlaylistItemEntity WHERE playlistId = :playlistId ORDER BY position ASC")
   fun observePlaylistItems(playlistId: Int): Flow<List<PlaylistItemEntity>>
 
+  @Query("SELECT filePath FROM PlaylistItemEntity WHERE playlistId = :playlistId")
+  suspend fun getFilePathsInPlaylist(playlistId: Int): List<String>
+
+  @Query("SELECT DISTINCT playlistId FROM PlaylistItemEntity WHERE filePath = :filePath")
+  suspend fun getPlaylistIdsContainingFile(filePath: String): List<Int>
+
+  @Query("SELECT DISTINCT playlistId FROM PlaylistItemEntity WHERE filePath = :filePath")
+  fun observePlaylistIdsContainingFile(filePath: String): Flow<List<Int>>
+
+  @Query("SELECT DISTINCT playlistId FROM PlaylistItemEntity WHERE filePath IN (:filePaths)")
+  suspend fun getPlaylistIdsContainingFiles(filePaths: List<String>): List<Int>
+
+  @Query("SELECT DISTINCT playlistId FROM PlaylistItemEntity WHERE filePath IN (:filePaths)")
+  fun observePlaylistIdsContainingFiles(filePaths: List<String>): Flow<List<Int>>
+
+  @Query("SELECT playlistId FROM PlaylistItemEntity WHERE filePath IN (:filePaths) GROUP BY playlistId HAVING COUNT(DISTINCT filePath) = :fileCount")
+  fun observePlaylistIdsContainingAllFiles(filePaths: List<String>, fileCount: Int): Flow<List<Int>>
+
   @Query("SELECT * FROM PlaylistItemEntity WHERE playlistId = :playlistId ORDER BY position ASC")
   suspend fun getPlaylistItems(playlistId: Int): List<PlaylistItemEntity>
 

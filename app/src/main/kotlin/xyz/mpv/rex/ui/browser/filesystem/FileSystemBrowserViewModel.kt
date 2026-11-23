@@ -308,22 +308,20 @@ class FileSystemBrowserViewModel(
               val basicThresholdMillis = basicThresholdDays * 24 * 60 * 60 * 1000L
               val basicWatchedThreshold = browserPreferences.watchedThreshold.get()
 
-              val preEnrichedItems = if (MetadataRetrieval.isVideoMetadataNeeded(browserPreferences)) {
-                val videoFiles = filteredItems.filterIsInstance<FileSystemItem.VideoFile>()
-                if (videoFiles.isNotEmpty()) {
-                  val cachedVideos = MetadataRetrieval.applyCachedMetadata(
-                    videos = videoFiles.map { it.video },
-                    browserPreferences = browserPreferences,
-                    metadataCache = metadataCache
-                  )
-                  val cachedVideoMap = cachedVideos.associateBy { it.id }
-                  filteredItems.map { item ->
-                    if (item is FileSystemItem.VideoFile) {
-                      val cached = cachedVideoMap[item.video.id]
-                      if (cached != null) item.copy(video = cached) else item
-                    } else item
-                  }
-                } else filteredItems
+              val videoFiles = filteredItems.filterIsInstance<FileSystemItem.VideoFile>()
+              val preEnrichedItems = if (videoFiles.isNotEmpty()) {
+                val cachedVideos = MetadataRetrieval.applyCachedMetadata(
+                  videos = videoFiles.map { it.video },
+                  browserPreferences = browserPreferences,
+                  metadataCache = metadataCache
+                )
+                val cachedVideoMap = cachedVideos.associateBy { it.id }
+                filteredItems.map { item ->
+                  if (item is FileSystemItem.VideoFile) {
+                    val cached = cachedVideoMap[item.video.id]
+                    if (cached != null) item.copy(video = cached) else item
+                  } else item
+                }
               } else filteredItems
 
               val basicEnrichedItems = preEnrichedItems.map { item ->
@@ -374,18 +372,17 @@ class FileSystemBrowserViewModel(
               _unsortedItems.value = basicEnrichedItems
               _isLoading.value = false
 
-              // 2. Fetch detailed video metadata (MediaInfo) asynchronously in the background ONLY for uncached videos
-              if (MetadataRetrieval.isVideoMetadataNeeded(browserPreferences)) {
-                val videoFiles = preEnrichedItems.filterIsInstance<FileSystemItem.VideoFile>()
-                val uncachedVideos = videoFiles.map { it.video }.filter { it.fps == 0f || it.subtitleCodec.isEmpty() }
-                if (uncachedVideos.isNotEmpty()) {
-                  val videos = videoFiles.map { it.video }
-                  val enrichedVideos = MetadataRetrieval.enrichVideosIfNeeded(
-                    context = getApplication(),
-                    videos = videos,
-                    browserPreferences = browserPreferences,
-                    metadataCache = metadataCache
-                  )
+              // 2. Fetch detailed video metadata (MediaInfo) asynchronously in the background for uncached videos or missing durations
+              val videoFilesToEnrich = preEnrichedItems.filterIsInstance<FileSystemItem.VideoFile>()
+              val uncachedVideos = videoFilesToEnrich.map { it.video }.filter { it.duration <= 0L || (MetadataRetrieval.isVideoMetadataNeeded(browserPreferences) && !it.isAudio && (it.fps == 0f || it.subtitleCodec.isEmpty())) }
+              if (uncachedVideos.isNotEmpty()) {
+                val videos = videoFilesToEnrich.map { it.video }
+                val enrichedVideos = MetadataRetrieval.enrichVideosIfNeeded(
+                  context = getApplication(),
+                  videos = videos,
+                  browserPreferences = browserPreferences,
+                  metadataCache = metadataCache
+                )
                   
                   val enrichedVideoMap = enrichedVideos.associateBy { it.id }
                   
@@ -446,7 +443,6 @@ class FileSystemBrowserViewModel(
                   _watchedVideoIds.value = finalWatchedIds
                   _unsortedItems.value = finalEnrichedItems
                 }
-              }
             }.onFailure { error ->
               _error.value = error.message
               _unsortedItems.value = emptyList()

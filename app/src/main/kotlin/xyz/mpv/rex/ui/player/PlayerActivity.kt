@@ -355,11 +355,24 @@ class PlayerActivity :
     val fromMiniPlayer = intent.getBooleanExtra("from_mini_player", false)
     val isAudioInit = intent.getBooleanExtra("is_audio", false) || isCurrentMediaAudio()
     if (fromMiniPlayer) {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
+      if (isAudioInit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+          overrideActivityTransition(
+            Activity.OVERRIDE_TRANSITION_OPEN,
+            R.anim.player_slide_in_bottom,
+            R.anim.player_stay
+          )
+        } else {
+          @Suppress("DEPRECATION")
+          overridePendingTransition(R.anim.player_slide_in_bottom, R.anim.player_stay)
+        }
       } else {
-        @Suppress("DEPRECATION")
-        overridePendingTransition(0, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+          overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
+        } else {
+          @Suppress("DEPRECATION")
+          overridePendingTransition(0, 0)
+        }
       }
     } else if (isAudioInit) {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -378,6 +391,12 @@ class PlayerActivity :
     }
     super.onCreate(savedInstanceState)
     setContentView(binding.root)
+    if (isAudioInit) {
+      val typedValue = android.util.TypedValue()
+      if (theme.resolveAttribute(android.R.attr.colorBackground, typedValue, true)) {
+        window.decorView.setBackgroundColor(typedValue.data)
+      }
+    }
 
     pendingIntentExtras = true
     // The headless controller may retain MPV idle after its mini player is closed. Always take
@@ -389,7 +408,7 @@ class PlayerActivity :
     } else {
       setupMPV()
     }
-    val isAudio = isCurrentMediaAudio()
+    val isAudio = isAudioInit
     if (isAudio) {
       volumeControlStream = AudioManager.STREAM_MUSIC
       safeSetRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
@@ -2725,12 +2744,25 @@ class PlayerActivity :
     if (isReady && (incomingUri == null || (isSameMedia && !isInBackgroundPlayback && !isManualBackgroundPlayback))) {
       Log.d(TAG, "onNewIntent: current media already playing or expanding active session, restoring player without reload")
       enableVideoAfterBackground()
-      // No animation — activity is already rendered; instant reveal avoids a black crack.
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
+      if (isAudioIncoming) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+          overrideActivityTransition(
+            Activity.OVERRIDE_TRANSITION_OPEN,
+            R.anim.player_slide_in_bottom,
+            R.anim.player_stay
+          )
+        } else {
+          @Suppress("DEPRECATION")
+          overridePendingTransition(R.anim.player_slide_in_bottom, R.anim.player_stay)
+        }
       } else {
-        @Suppress("DEPRECATION")
-        overridePendingTransition(0, 0)
+        // No animation — activity is already rendered; instant reveal avoids a black crack.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+          overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
+        } else {
+          @Suppress("DEPRECATION")
+          overridePendingTransition(0, 0)
+        }
       }
       return
     }

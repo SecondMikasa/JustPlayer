@@ -379,7 +379,8 @@ class ThumbnailRepository(
       return "$base|network"
     }
     
-    return "${video.size}|${video.dateModified}|${video.duration}"
+    val path = video.path.ifBlank { video.uri.toString() }
+    return "$path|${video.size}|${video.dateModified}"
   }
 
   private fun keyToFileName(key: String): String {
@@ -513,8 +514,14 @@ class ThumbnailRepository(
         ) ?: return null
         return rotateIfNeeded(video, bmp)
       } else {
-        // Local: Check 10s, 20s, 30s. Skip solid frames.
-        val attemptOffsets = listOf(10.0, 20.0, 30.0)
+        // Local: Check offsets avoiding seeking past end of short videos. Skip solid frames.
+        val attemptOffsets = if (durationSec in 0.1..12.0) {
+          listOf(max(0.1, durationSec * 0.25), max(0.2, durationSec * 0.5), max(0.3, durationSec * 0.75))
+        } else if (durationSec <= 0.0) {
+          listOf(0.5, 1.0, 2.0)
+        } else {
+          listOf(10.0, 20.0, 30.0)
+        }
         var lastSolidBitmap: Bitmap? = null
 
         for (offset in attemptOffsets) {
@@ -843,7 +850,13 @@ class ThumbnailRepository(
       val streamDurationMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it > 0L }
       val durationMs = streamDurationMs ?: video.duration.takeIf { it > 0L }
       
-      val attemptOffsetsUs = targetOffsetsOverride ?: listOf(10_000_000L, 15_000_000L)
+      val attemptOffsetsUs = targetOffsetsOverride ?: if (durationMs != null && durationMs in 1..12_000L) {
+        listOf(durationMs * 250L, durationMs * 500L, durationMs * 750L)
+      } else if (durationMs == null || durationMs <= 0L) {
+        listOf(500_000L, 1_000_000L, 2_000_000L)
+      } else {
+        listOf(10_000_000L, 15_000_000L)
+      }
 
       for (offsetUs in attemptOffsetsUs) {
         val positionUs: Long = if (durationMs != null && durationMs > 0L) {

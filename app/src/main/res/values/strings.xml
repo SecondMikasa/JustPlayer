@@ -841,6 +841,15 @@
     <string name="paste">Paste</string>
     <string name="play">Play</string>
 
+    <!-- Audio Gesture Preferences -->
+    <string name="pref_gesture_audio_controls_title">Audio controls</string>
+    <string name="pref_gesture_swipe_down_to_dismiss_audio_title">Swipe down to minimize</string>
+    <string name="pref_gesture_swipe_down_to_dismiss_audio_summary">Swipe down on song art or player to collapse to miniplayer</string>
+    <string name="pref_gesture_swipe_down_sensitivity_title">Swipe down sensitivity</string>
+    <string name="pref_gesture_sensitivity_high">High</string>
+    <string name="pref_gesture_sensitivity_medium">Medium (Default)</string>
+    <string name="pref_gesture_sensitivity_low">Low</string>
+
     <!-- Playlist Detail Screen Strings -->
     <string name="no_videos_in_playlist">No videos in this playlist</string>
     <string name="no_videos_in_playlist_desc">Add videos from the browser to build your playlist</string>
@@ -872,6 +881,10 @@
     <string name="playlist_videos_count">%1$d videos • %2$s</string>
     <string name="playlist_songs_count">%1$d songs • %2$s</string>
     <string name="create_first_playlist_above">Create your first playlist above</string>
+    <string name="already_in_playlist">Already added</string>
+    <string name="partially_in_playlist">Partially added</string>
+    <string name="item_already_in_playlist">Already added in this playlist</string>
+    <string name="n_items_added_m_already_in_playlist">%1$d added (%2$d already in playlist)</string>
 
     <!-- Copy Paste Dialog Strings -->
     <string name="copying_files">Copying files</string>

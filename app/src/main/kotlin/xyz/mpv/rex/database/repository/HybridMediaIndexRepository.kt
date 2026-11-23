@@ -537,6 +537,11 @@ class HybridMediaIndexRepository(
     val includeNoMedia = browserPreferences.includeNoMediaContent.get()
     val blacklist = foldersPreferences.blacklistedFolders.get()
       .mapTo(mutableSetOf()) { normalizePath(File(it)) }
+    val existingIndexed = runCatching {
+      dao.getAvailableMedia(includeNoMedia = true)
+        .filter { it.metadataState == "INDEXED" && it.duration > 0 }
+        .associateBy { it.identity }
+    }.getOrDefault(emptyMap())
     val batch = mutableListOf<HybridMediaEntity>()
     var count = 0
 
@@ -574,22 +579,39 @@ class HybridMediaIndexRepository(
         if (!isVideo && !isAudio) continue
 
         val location = normalizePath(entry)
-        batch += HybridMediaEntity(
-          identity = "file:$location",
-          sourceType = SOURCE_DIRECT,
-          sourceRoot = root.identity,
-          location = location,
-          parentIdentity = normalizedFolder,
-          parentDisplayName = folder.name,
-          displayName = entry.name,
-          mimeType = FileTypeUtils.getMimeTypeFromExtension(entry.extension.lowercase()),
-          size = entry.length(),
-          dateModified = entry.lastModified() / 1000,
-          isAudio = isAudio,
-          isNoMedia = noMedia,
-          available = true,
-          lastSeenGeneration = generation,
-        )
+        val identity = "file:$location"
+        val existing = existingIndexed[identity]
+        val entrySize = entry.length()
+        val entryModified = entry.lastModified() / 1000
+        val isSameFile = existing != null && existing.size == entrySize && existing.dateModified == entryModified
+
+        batch += if (existing != null && isSameFile) {
+          existing.copy(
+            parentIdentity = normalizedFolder,
+            parentDisplayName = folder.name,
+            displayName = entry.name,
+            isNoMedia = noMedia,
+            available = true,
+            lastSeenGeneration = generation,
+          )
+        } else {
+          HybridMediaEntity(
+            identity = identity,
+            sourceType = SOURCE_DIRECT,
+            sourceRoot = root.identity,
+            location = location,
+            parentIdentity = normalizedFolder,
+            parentDisplayName = folder.name,
+            displayName = entry.name,
+            mimeType = FileTypeUtils.getMimeTypeFromExtension(entry.extension.lowercase()),
+            size = entrySize,
+            dateModified = entryModified,
+            isAudio = isAudio,
+            isNoMedia = noMedia,
+            available = true,
+            lastSeenGeneration = generation,
+          )
+        }
         count++
         if (batch.size >= BATCH_SIZE) {
           flush()
@@ -617,6 +639,11 @@ class HybridMediaIndexRepository(
 
     val includeNoMedia = browserPreferences.includeNoMediaContent.get()
     val blacklist = foldersPreferences.blacklistedFolders.get()
+    val existingIndexed = runCatching {
+      dao.getAvailableMedia(includeNoMedia = true)
+        .filter { it.metadataState == "INDEXED" && it.duration > 0 }
+        .associateBy { it.identity }
+    }.getOrDefault(emptyMap())
     val batch = mutableListOf<HybridMediaEntity>()
     var count = 0
 
@@ -663,22 +690,39 @@ class HybridMediaIndexRepository(
         if (!isVideo && !isAudio) continue
 
         val location = entry.uri.toString()
-        batch += HybridMediaEntity(
-          identity = "saf:$location",
-          sourceType = SOURCE_SAF,
-          sourceRoot = root.identity,
-          location = location,
-          parentIdentity = parentIdentity,
-          parentDisplayName = parentName,
-          displayName = name,
-          mimeType = mimeType,
-          size = entry.length(),
-          dateModified = entry.lastModified() / 1000,
-          isAudio = isAudio,
-          isNoMedia = noMedia,
-          available = true,
-          lastSeenGeneration = generation,
-        )
+        val identity = "saf:$location"
+        val existing = existingIndexed[identity]
+        val entrySize = entry.length()
+        val entryModified = entry.lastModified() / 1000
+        val isSameFile = existing != null && existing.size == entrySize && existing.dateModified == entryModified
+
+        batch += if (existing != null && isSameFile) {
+          existing.copy(
+            parentIdentity = parentIdentity,
+            parentDisplayName = parentName,
+            displayName = name,
+            isNoMedia = noMedia,
+            available = true,
+            lastSeenGeneration = generation,
+          )
+        } else {
+          HybridMediaEntity(
+            identity = identity,
+            sourceType = SOURCE_SAF,
+            sourceRoot = root.identity,
+            location = location,
+            parentIdentity = parentIdentity,
+            parentDisplayName = parentName,
+            displayName = name,
+            mimeType = mimeType,
+            size = entrySize,
+            dateModified = entryModified,
+            isAudio = isAudio,
+            isNoMedia = noMedia,
+            available = true,
+            lastSeenGeneration = generation,
+          )
+        }
         count++
         if (batch.size >= BATCH_SIZE) {
           flush()

@@ -41,6 +41,7 @@ import xyz.mpv.rex.preferences.preference.collectAsState
 import xyz.mpv.rex.presentation.Screen
 import xyz.mpv.rex.ui.player.CustomKeyCodes
 import xyz.mpv.rex.ui.player.SingleActionGesture
+import xyz.mpv.rex.ui.player.SwipeDownSensitivity
 import xyz.mpv.rex.ui.utils.LocalBackStack
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.serialization.Serializable
@@ -509,6 +510,40 @@ object GesturePreferencesScreen : Screen {
               )
             },
           )
+            }
+          }
+
+          item {
+            PreferenceSectionHeader(title = stringResource(R.string.pref_gesture_audio_controls_title))
+          }
+
+          item {
+            PreferenceCard {
+              val swipeDownToDismissAudio by preferences.swipeDownToDismissAudio.collectAsState()
+              SwitchPreference(
+                value = swipeDownToDismissAudio,
+                onValueChange = { preferences.swipeDownToDismissAudio.set(it) },
+                title = { Text(text = stringResource(R.string.pref_gesture_swipe_down_to_dismiss_audio_title)) },
+                summary = { Text(text = stringResource(R.string.pref_gesture_swipe_down_to_dismiss_audio_summary)) },
+              )
+
+              if (swipeDownToDismissAudio) {
+                PreferenceDivider()
+                val sensitivity by preferences.swipeDownDismissSensitivity.collectAsState()
+                ListPreference(
+                  value = sensitivity,
+                  onValueChange = { preferences.swipeDownDismissSensitivity.set(it) },
+                  values = SwipeDownSensitivity.entries,
+                  valueToText = { AnnotatedString(context.getString(it.titleRes)) },
+                  title = { Text(text = stringResource(R.string.pref_gesture_swipe_down_sensitivity_title)) },
+                  summary = {
+                    Text(
+                      text = stringResource(sensitivity.titleRes),
+                      color = MaterialTheme.colorScheme.outline,
+                    )
+                  },
+                )
+              }
             }
           }
 

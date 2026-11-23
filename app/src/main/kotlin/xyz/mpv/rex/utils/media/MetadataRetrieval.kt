@@ -112,7 +112,7 @@ object MetadataRetrieval {
         browserPreferences: BrowserPreferences,
         metadataCache: VideoMetadataCacheRepository
     ): List<Video> = withContext(Dispatchers.IO) {
-        if (!isVideoMetadataNeeded(browserPreferences) || videos.isEmpty()) {
+        if (videos.isEmpty()) {
             return@withContext videos
         }
 
@@ -122,22 +122,27 @@ object MetadataRetrieval {
             return@withContext videos
         }
 
+        val needsChips = isVideoMetadataNeeded(browserPreferences)
+
         videos.map { video ->
             val cached = cachedMap[video.path]
             if (cached != null) {
+                val validDuration = if (cached.durationMs > 0) cached.durationMs else video.duration
                 video.copy(
-                    duration = if (cached.durationMs > 0) cached.durationMs else video.duration,
-                    durationFormatted = if (cached.durationMs > 0) MediaFormatter.formatDuration(cached.durationMs) else video.durationFormatted,
+                    duration = validDuration,
+                    durationFormatted = if (validDuration > 0) MediaFormatter.formatDuration(validDuration) else video.durationFormatted,
                     width = if (cached.width > 0) cached.width else video.width,
                     height = if (cached.height > 0) cached.height else video.height,
-                    fps = cached.fps,
-                    resolution = MediaFormatter.formatResolutionWithFps(
+                    fps = if (needsChips) cached.fps else video.fps,
+                    resolution = if (needsChips) MediaFormatter.formatResolutionWithFps(
                         if (cached.width > 0) cached.width else video.width,
                         if (cached.height > 0) cached.height else video.height,
                         cached.fps
-                    ),
-                    hasEmbeddedSubtitles = cached.hasEmbeddedSubtitles,
-                    subtitleCodec = cached.subtitleCodec
+                    ) else video.resolution,
+                    hasEmbeddedSubtitles = if (needsChips) cached.hasEmbeddedSubtitles else video.hasEmbeddedSubtitles,
+                    subtitleCodec = if (needsChips) cached.subtitleCodec else video.subtitleCodec,
+                    artist = if (video.artist.isBlank() && cached.artist.isNotBlank()) cached.artist else video.artist,
+                    album = if (video.album.isBlank() && cached.album.isNotBlank()) cached.album else video.album,
                 )
             } else {
                 video
@@ -155,17 +160,11 @@ object MetadataRetrieval {
         browserPreferences: BrowserPreferences,
         metadataCache: VideoMetadataCacheRepository
     ): List<Video> = withContext(Dispatchers.IO) {
-        // If metadata chips are disabled, return videos as-is
-        if (!isVideoMetadataNeeded(browserPreferences)) {
-            return@withContext videos
-        }
+        val needsChips = isVideoMetadataNeeded(browserPreferences)
 
-        // Filter videos that need metadata extraction
-        // MediaStore provides width, height, duration but NOT FPS or subtitle info
-        // So we need to extract metadata if FPS or subtitle info is missing
+        // Filter videos that need metadata extraction. Duration is always needed if missing.
         val videosNeedingMetadata = videos.filter { video ->
-            video.width == 0 || video.height == 0 || video.duration == 0L || 
-            video.fps == 0f || video.subtitleCodec.isEmpty()
+            video.duration <= 0L || (needsChips && !video.isAudio && (video.width == 0 || video.height == 0 || video.fps == 0f || video.subtitleCodec.isEmpty()))
         }
 
         if (videosNeedingMetadata.isEmpty()) {

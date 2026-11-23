@@ -258,9 +258,12 @@ class MiniPlayerStateManager : KoinComponent {
         putExtra("title", headlessPlaybackController.activeTitle)
       }
     }
-    // Use no animation for REORDER_TO_FRONT — PlayerActivity is already rendered behind
-    // MainActivity so revealing it instantly avoids any "crack" or black flash between surfaces.
-    val options = ActivityOptions.makeCustomAnimation(context, 0, 0)
+    val isAudio = _state.value.isAudio
+    val options = if (isAudio) {
+      ActivityOptions.makeCustomAnimation(context, R.anim.player_slide_in_bottom, R.anim.player_stay)
+    } else {
+      ActivityOptions.makeCustomAnimation(context, 0, 0)
+    }
     context.startActivity(intent, options.toBundle())
   }
 }

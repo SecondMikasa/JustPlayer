@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.border
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +51,8 @@ import xyz.mpv.rex.presentation.Screen
 import xyz.mpv.rex.presentation.components.pullrefresh.PullRefreshBox
 import xyz.mpv.rex.ui.browser.LocalNavigationBarHeight
 import xyz.mpv.rex.ui.browser.cards.VideoCard
+import xyz.mpv.rex.ui.browser.miniplayer.MiniPlayerStateManager
+import xyz.mpv.rex.ui.browser.miniplayer.MiniPlayerState
 import xyz.mpv.rex.ui.browser.components.BrowserBottomBar
 import xyz.mpv.rex.ui.browser.components.BrowserTopBar
 import xyz.mpv.rex.ui.browser.dialogs.*
@@ -77,6 +80,8 @@ object MusicLibraryScreen : Screen {
     val coroutineScope = rememberCoroutineScope()
     val browserPreferences = koinInject<BrowserPreferences>()
     val appearancePreferences = koinInject<AppearancePreferences>()
+    val miniPlayerStateManager = koinInject<MiniPlayerStateManager>()
+    val miniPlayerState by miniPlayerStateManager.state.collectAsState()
 
     val viewModel: MusicLibraryViewModel = viewModel(
       factory = MusicLibraryViewModel.factory(context.applicationContext as android.app.Application),
@@ -365,6 +370,7 @@ object MusicLibraryScreen : Screen {
                 showSubtitleIndicator = showSubtitleIndicator,
                 onSongClick = { song -> playSongWithQueue(song, songs) },
                 songProgress = songProgress,
+                miniPlayerState = miniPlayerState,
               )
             }
             openArtist != null -> {
@@ -378,6 +384,7 @@ object MusicLibraryScreen : Screen {
                 showSubtitleIndicator = showSubtitleIndicator,
                 onSongClick = { song -> playSongWithQueue(song, songs) },
                 songProgress = songProgress,
+                miniPlayerState = miniPlayerState,
               )
             }
             openFolder != null -> {
@@ -391,6 +398,7 @@ object MusicLibraryScreen : Screen {
                 showSubtitleIndicator = showSubtitleIndicator,
                 onSongClick = { song -> playSongWithQueue(song, songs) },
                 songProgress = songProgress,
+                miniPlayerState = miniPlayerState,
               )
             }
             isLoading && filteredSongs.isEmpty() ->
@@ -412,6 +420,7 @@ object MusicLibraryScreen : Screen {
                     showSubtitleIndicator = showSubtitleIndicator,
                     onSongClick = { song -> playSongWithQueue(song, filteredSongs) },
                     songProgress = songProgress,
+                    miniPlayerState = miniPlayerState,
                   )
                   MusicTab.ALBUMS -> AlbumGrid(albums = albums, layoutMode = musicLayoutMode, coverArtSize = musicCoverArtSize, onAlbumClick = { openAlbum = it })
                   MusicTab.ARTISTS -> ArtistList(artists = artists, layoutMode = musicLayoutMode, coverArtSize = musicCoverArtSize, onArtistClick = { openArtist = it })
@@ -568,6 +577,18 @@ object MusicLibraryScreen : Screen {
   }
 }
 
+private fun isSongPlaying(song: Video, state: MiniPlayerState?): Boolean {
+  if (state == null || !state.isPlaybackActive) return false
+  val activePath = state.videoPath ?: return false
+  val songPath = song.path.ifBlank { song.uri.toString() }
+  if (activePath == songPath || activePath == song.uri.toString()) return true
+  val cleanActive = if (activePath.startsWith("file://")) activePath.removePrefix("file://") else activePath
+  val cleanSong = if (songPath.startsWith("file://")) songPath.removePrefix("file://") else songPath
+  if (cleanActive == cleanSong) return true
+  if (cleanActive.endsWith("/${song.displayName}")) return true
+  return false
+}
+
 @Composable
 private fun SongList(
   songs: List<Video>,
@@ -578,6 +599,7 @@ private fun SongList(
   showSubtitleIndicator: Boolean = true,
   onSongClick: (Video) -> Unit,
   songProgress: Map<Long, Float> = emptyMap(),
+  miniPlayerState: MiniPlayerState? = null,
 ) {
   if (songs.isEmpty()) {
     EmptyState(text = stringResource(R.string.no_songs_found))
@@ -596,6 +618,7 @@ private fun SongList(
     ) {
       items(songs, key = { it.id }) { song ->
         val isSelected = selectionManager?.isSelected(song) == true
+        val isPlaying = isSongPlaying(song, miniPlayerState)
         VideoCard(
           video = song,
           onClick = {
@@ -613,6 +636,8 @@ private fun SongList(
           gridColumns = 2,
           thumbnailSize = (coverArtSize * 2.2f).dp,
           progressPercentage = songProgress[song.id],
+          isPlaying = isPlaying,
+          isPlaybackPaused = miniPlayerState?.isPaused == true,
           modifier = Modifier.fillMaxWidth(),
         )
       }
@@ -624,6 +649,7 @@ private fun SongList(
     ) {
       items(songs, key = { it.id }) { song ->
         val isSelected = selectionManager?.isSelected(song) == true
+        val isPlaying = isSongPlaying(song, miniPlayerState)
         VideoCard(
           video = song,
           onClick = {
@@ -639,6 +665,8 @@ private fun SongList(
           showSubtitleIndicator = showSubtitleIndicator,
           thumbnailSize = coverArtSize.dp,
           progressPercentage = songProgress[song.id],
+          isPlaying = isPlaying,
+          isPlaybackPaused = miniPlayerState?.isPaused == true,
           modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp),

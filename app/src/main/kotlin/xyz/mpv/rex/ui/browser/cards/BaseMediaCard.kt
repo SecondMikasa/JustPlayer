@@ -76,6 +76,8 @@ fun BaseMediaCard(
     isRecentlyPlayed: Boolean = false,
     isNeverPlayed: Boolean = false,
     isWatched: Boolean = false,
+    isPlaying: Boolean = false,
+    isPlaybackPaused: Boolean = false,
     isGridMode: Boolean = false,
     gridColumns: Int = 1,
     progressPercentage: Float? = null,
@@ -95,15 +97,26 @@ fun BaseMediaCard(
             .then(if (isGridMode && gridColumns > 1) Modifier else Modifier.padding(horizontal = 6.dp, vertical = 0.dp))
             .clip(RoundedCornerShape(12.dp))
             .background(
-                if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                else Color.Transparent
+                when {
+                    isSelected -> MaterialTheme.colorScheme.primaryContainer
+                    isPlaying -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                    else -> Color.Transparent
+                }
             )
             .then(
-                if (isSelected) Modifier.border(
-                    width = 2.dp,
-                    color = MaterialTheme.colorScheme.primary,
-                    shape = RoundedCornerShape(12.dp)
-                ) else Modifier
+                when {
+                    isSelected -> Modifier.border(
+                        width = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    isPlaying -> Modifier.border(
+                        width = 1.5.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    else -> Modifier
+                }
             )
             .combinedClickable(
                 onClick = onClick,
@@ -180,17 +193,35 @@ fun BaseMediaCard(
                         )
                     }
                     
+                    if (isPlaying) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.45f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            PlayingEqualizerIndicator(
+                                isPaused = isPlaybackPaused,
+                                color = MaterialTheme.colorScheme.primary,
+                                height = 28.dp,
+                                barWidth = 4.5.dp,
+                                barSpacing = 3.dp,
+                            )
+                        }
+                    }
+
                     overlayContent?.invoke(this)
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                val shouldHighlight = isRecentlyPlayed && !(isWatched && isNeverPlayed)
+                val shouldHighlight = isPlaying || (isRecentlyPlayed && !(isWatched && isNeverPlayed))
                 // Title
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     color = when {
+                        isPlaying -> MaterialTheme.colorScheme.primary
                         shouldHighlight -> MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
                         isWatched -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                         else -> MaterialTheme.colorScheme.onSurface
@@ -198,7 +229,7 @@ fun BaseMediaCard(
                     maxLines = maxTitleLines,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = titleTextAlign,
-                    fontWeight = if (shouldHighlight) FontWeight.Black else FontWeight.Normal,
+                    fontWeight = if (isPlaying) FontWeight.Bold else if (shouldHighlight) FontWeight.Black else FontWeight.Normal,
                     modifier = Modifier.fillMaxWidth()
                 )
                 
@@ -295,25 +326,49 @@ fun BaseMediaCard(
                         )
                     }
                     
+                    if (isPlaying) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.45f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            PlayingEqualizerIndicator(
+                                isPaused = isPlaybackPaused,
+                                color = MaterialTheme.colorScheme.primary,
+                                height = 22.dp,
+                                barWidth = 3.5.dp,
+                                barSpacing = 2.5.dp,
+                            )
+                        }
+                    }
+
                     overlayContent?.invoke(this)
                 }
 
                 Spacer(modifier = Modifier.width(16.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    val shouldHighlight = isRecentlyPlayed && !(isWatched && isNeverPlayed)
-                    Text(
-                        text = title,
-                        style = listTitleStyle ?: MaterialTheme.typography.titleMedium,
-                        color = when {
-                            shouldHighlight -> MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
-                            isWatched -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                            else -> MaterialTheme.colorScheme.onSurface
-                        },
-                        maxLines = maxTitleLines,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = if (shouldHighlight) FontWeight.Black else FontWeight.Normal,
-                    )
+                    val shouldHighlight = isPlaying || (isRecentlyPlayed && !(isWatched && isNeverPlayed))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = title,
+                            style = listTitleStyle ?: MaterialTheme.typography.titleMedium,
+                            color = when {
+                                isPlaying -> MaterialTheme.colorScheme.primary
+                                shouldHighlight -> MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
+                                isWatched -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                else -> MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = maxTitleLines,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = if (isPlaying) FontWeight.Bold else if (shouldHighlight) FontWeight.Black else FontWeight.Normal,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
 
                     if (infoContent != null) {
                         Spacer(modifier = Modifier.height(2.dp))
