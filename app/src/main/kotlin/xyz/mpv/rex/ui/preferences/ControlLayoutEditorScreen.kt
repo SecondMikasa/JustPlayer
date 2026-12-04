@@ -190,7 +190,26 @@ data class ControlLayoutEditorScreen(
     ) { padding ->
       ProvidePreferenceLocals {
         val gridState = rememberLazyGridState()
-        val availableButtons = remember { allPlayerButtons.filter { it != PlayerButton.NONE } }
+        val audioApplicableButtons = remember {
+          listOf(
+            PlayerButton.BOOKMARKS_CHAPTERS,
+            PlayerButton.EQUALIZER,
+            PlayerButton.SHUFFLE,
+            PlayerButton.REPEAT_MODE,
+            PlayerButton.SLEEP_TIMER,
+            PlayerButton.VOLUME,
+            PlayerButton.PLAYBACK_SPEED,
+            PlayerButton.AB_LOOP,
+            PlayerButton.CUSTOM_SKIP,
+            PlayerButton.CUSTOM_SKIP_BACK,
+            PlayerButton.AUDIO_TRACK,
+            PlayerButton.MORE_OPTIONS,
+          )
+        }
+        val availableButtons = remember(region) {
+          if (region == ControlRegion.AUDIO_BOTTOM) audioApplicableButtons
+          else allPlayerButtons.filter { it != PlayerButton.NONE }
+        }
         val reorderableState = rememberReorderableLazyGridState(gridState) { from, to ->
           val fromKey = from.key as? PlayerButton
           val toKey = to.key as? PlayerButton
@@ -282,8 +301,8 @@ data class ControlLayoutEditorScreen(
                   PlayerButtonChip(
                     button = button,
                     enabled = true,
-                    onClick = if (region == ControlRegion.AUDIO_BOTTOM) null else ({ selectedButtons = selectedButtons - button }),
-                    badgeIcon = if (region == ControlRegion.AUDIO_BOTTOM) null else Icons.Default.RemoveCircle,
+                    onClick = { selectedButtons = selectedButtons - button },
+                    badgeIcon = Icons.Default.RemoveCircle,
                     badgeColor = Color(0xFFEF5350),
                   )
                 }
@@ -291,37 +310,35 @@ data class ControlLayoutEditorScreen(
             }
           }
 
-          if (region != ControlRegion.AUDIO_BOTTOM) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-              Spacer(modifier = Modifier.height(40.dp))
-            }
+          item(span = { GridItemSpan(maxLineSpan) }) {
+            Spacer(modifier = Modifier.height(40.dp))
+          }
 
-            item(span = { GridItemSpan(maxLineSpan) }) {
-              androidx.compose.material3.Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+          item(span = { GridItemSpan(maxLineSpan) }) {
+            androidx.compose.material3.Card(
+              modifier = Modifier.fillMaxWidth(),
+              shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+              colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            ) {
+              FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
               ) {
-                FlowRow(
-                  modifier = Modifier.fillMaxWidth().padding(16.dp),
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                  val orphanedButtons = availableButtons.filter { it !in selectedButtons }
-                  orphanedButtons.forEach { button ->
-                    val isEnabled = button !in usedInOtherRegions
-                    PlayerButtonChip(
-                      button = button,
-                      enabled = isEnabled,
-                      onClick = { selectedButtons = selectedButtons + button },
-                      badgeIcon = Icons.Default.AddCircle,
-                      badgeColor = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                    )
-                  }
-                  if (orphanedButtons.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
-                      Text(text = stringResource(R.string.control_layout_all_buttons_in_use), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                val orphanedButtons = availableButtons.filter { it !in selectedButtons }
+                orphanedButtons.forEach { button ->
+                  val isEnabled = button !in usedInOtherRegions
+                  PlayerButtonChip(
+                    button = button,
+                    enabled = isEnabled,
+                    onClick = { selectedButtons = selectedButtons + button },
+                    badgeIcon = Icons.Default.AddCircle,
+                    badgeColor = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                  )
+                }
+                if (orphanedButtons.isEmpty()) {
+                  Box(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                    Text(text = stringResource(R.string.control_layout_all_buttons_in_use), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                   }
                 }
               }
@@ -329,7 +346,7 @@ data class ControlLayoutEditorScreen(
           }
 
           item(span = { GridItemSpan(maxLineSpan) }) {
-            IconsLegend(buttons = if (region == ControlRegion.AUDIO_BOTTOM) selectedButtons else allPlayerButtons)
+            IconsLegend(buttons = if (region == ControlRegion.AUDIO_BOTTOM) audioApplicableButtons else allPlayerButtons)
             Spacer(Modifier.height(16.dp))
           }
         }

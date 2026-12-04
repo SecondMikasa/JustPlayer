@@ -1,10 +1,15 @@
 package xyz.mpv.rex.ui.player.controls
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.unit.Dp
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.platform.LocalDensity
 import xyz.mpv.rex.preferences.GesturePreferences
 import xyz.mpv.rex.ui.player.SwipeDownSensitivity
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.view.WindowManager
@@ -33,6 +38,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.DisposableEffect
@@ -64,6 +71,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -80,12 +88,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
@@ -97,6 +107,9 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Videocam
+import android.widget.Toast
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -157,7 +170,10 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalViewConfiguration
+import kotlinx.coroutines.coroutineScope
 import androidx.compose.material.icons.filled.Audiotrack
 import xyz.mpv.rex.preferences.PlayerButton
 import xyz.mpv.rex.R
@@ -171,6 +187,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
+import androidx.core.content.FileProvider
+import java.io.File
+import android.net.Uri
 import `is`.xyz.mpv.MPVLib
 import xyz.mpv.rex.ui.player.controls.components.VolumeSlider
 import xyz.mpv.rex.ui.player.controls.components.BrightnessSlider
@@ -253,8 +272,8 @@ fun AudioPlayerControls(
   val mpvMute      by MPVLib.propBoolean["mute"].collectAsState()
   val isSilent     = (mpvVolume ?: 100) <= 0 || mpvMute == true
   val duration     by MPVLib.propInt["duration"].collectAsState()
-  val position     by MPVLib.propInt["time-pos"].collectAsState()
-  val playbackSpeed by MPVLib.propFloat["speed"].collectAsState()
+  val precisePosition by viewModel.precisePosition.collectAsState()
+  val preciseDuration by viewModel.preciseDuration.collectAsState()
 
   // ── Metadata ─────────────────────────────────────────────────────────────
   val currentPath     by MPVLib.propString["path"].collectAsState()
@@ -283,31 +302,20 @@ fun AudioPlayerControls(
   val hasPrevious  = hasPlaylist && viewModel.hasPrevious()
   val playlistInfo = if (hasPlaylist) viewModel.getPlaylistInfo() else null
 
-  // ── Repeat / Shuffle ─────────────────────────────────────────────────────
-  val repeatMode     by viewModel.repeatMode.collectAsState()
-  val shuffleEnabled by viewModel.shuffleEnabled.collectAsState()
-
-  // ── Equalizer ─────────────────────────────────────────────────────────────
-  val equalizerState by viewModel.equalizerState.collectAsState()
-
-  // ── A-B Loop ─────────────────────────────────────────────────────────────
-  val abLoopA          by viewModel.abLoopA.collectAsState()
-  val abLoopB          by viewModel.abLoopB.collectAsState()
-  val isABLoopExpanded by viewModel.isABLoopExpanded.collectAsState()
-  val abLoopActive = abLoopA != null || abLoopB != null || isABLoopExpanded
-
   // ── Preferences ──────────────────────────────────────────────────────────
   val playerPrefs      = koinInject<PlayerPreferences>()
   val audioPrefs       = koinInject<AudioPreferences>()
   val appearancePrefs  = koinInject<AppearancePreferences>()
   val seekbarStyle     by appearancePrefs.seekbarStyle.collectAsState()
+  val hideButtonsBackground by appearancePrefs.hidePlayerButtonsBackground.collectAsState()
+  val enableGlass      by appearancePrefs.enableGlassPlayerControls.collectAsState()
+  val enableBounceAnimation by appearancePrefs.enableBounceAnimation.collectAsState()
+  val whiteSeekBar     by playerPrefs.whiteSeekBar.collectAsState()
   val invertDuration   by playerPrefs.invertDuration.collectAsState()
-  val customSkipDuration by playerPrefs.customSkipDuration.collectAsState()
-  val speedPresets     by playerPrefs.speedPresets.collectAsState()
-  val audioBottomControlsPref by appearancePrefs.audioBottomControls.collectAsState()
-  val audioBottomButtons = remember(audioBottomControlsPref) {
-    appearancePrefs.parseButtons(audioBottomControlsPref, mutableSetOf())
-  }
+
+  val buttonContainerColor = if (hideButtonsBackground) Color.Transparent
+                             else if (enableGlass) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                             else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
 
   val visualizerStyle  by audioPrefs.musicPlaceholderVisualizer.collectAsState()
   val audioReactive    by audioPrefs.audioReactiveVisualizer.collectAsState()
@@ -400,32 +408,25 @@ fun AudioPlayerControls(
   val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
   // Mirrored EQ Bars (and Spectrogram Scroll) require a rectangular container.
-  // When cover art or vinyl disc is shown, the container is circular.
   val isRectangularVisualizer = displayVisualizer && (
     visualizerStyle == MusicVisualizerStyle.MIRRORED_EQ_BARS ||
     visualizerStyle == MusicVisualizerStyle.SPECTROGRAM_SCROLL
   )
 
-  val circleCornerRadius = if (isLandscape) {
-    (configuration.screenHeightDp.dp * 0.85f) / 2f
-  } else {
-    (configuration.screenWidthDp.dp * 0.78f) / 2f
-  }
-
-  val targetCornerRadius = if (isRectangularVisualizer) {
-    if (isPaused) 22.dp else 28.dp
-  } else {
-    circleCornerRadius
-  }
-
+  // Rounded squircle (22dp paused, 28dp playing) for album artwork and rectangular visualizers;
+  // circular shape for radial visualizers / vinyl disc placeholder.
   val artCornerRadius by animateDpAsState(
-    targetValue = targetCornerRadius,
+    targetValue = if (isPaused) 22.dp else 28.dp,
     animationSpec = spring(
       dampingRatio = Spring.DampingRatioNoBouncy,
       stiffness = Spring.StiffnessMediumLow,
     ),
     label = "artCornerRadius",
   )
+
+  val isCircularContainer = (displayVisualizer && !isRectangularVisualizer) || (currentArtwork == null)
+  val coverShape = if (isCircularContainer) CircleShape else RoundedCornerShape(artCornerRadius)
+  val isStandbyMode by viewModel.isAudioStandbyMode.collectAsState()
   val artElevation by animateDpAsState(
     targetValue = if (isPaused) 6.dp else 14.dp,
     animationSpec = spring(
@@ -435,12 +436,27 @@ fun AudioPlayerControls(
     label = "artElevation",
   )
 
+  // Vinyl disc rotation — continuously spins while playing, freezes in place when paused
+  val vinylRotation = remember { Animatable(0f) }
+  LaunchedEffect(isPaused) {
+    if (!isPaused) {
+      while (isActive) {
+        val currentAngle = vinylRotation.value
+        vinylRotation.animateTo(
+          targetValue = currentAngle + 360f,
+          animationSpec = tween(durationMillis = 8000, easing = LinearEasing),
+        )
+        vinylRotation.snapTo(vinylRotation.value % 360f)
+      }
+    }
+  }
+
   // ── Play/Pause Button Animation ──────────────────────────────────────────
   val playToPauseIcon = AnimatedImageVector.animatedVectorResource(R.drawable.anim_play_to_pause)
   val playButtonInteractionSource = remember { MutableInteractionSource() }
   val isPlayButtonPressed by playButtonInteractionSource.collectIsPressedAsState()
   val playButtonScale by animateFloatAsState(
-    targetValue = if (isPlayButtonPressed) 0.90f else 1.0f,
+    targetValue = if (isPlayButtonPressed && enableBounceAnimation) 0.90f else 1.0f,
     animationSpec = spring(
       dampingRatio = Spring.DampingRatioMediumBouncy,
       stiffness = Spring.StiffnessMediumLow,
@@ -448,24 +464,14 @@ fun AudioPlayerControls(
     label = "playButtonScale",
   )
 
-  // ── Sleep timer ───────────────────────────────────────────────────────────
-  val sleepTimerTimeRemaining by viewModel.remainingTime.collectAsState()
-
   // ── Sheet / panel state ──────────────────────────────────────────────────
   val sheetShown by viewModel.sheetShown.collectAsState()
   val panelShown by viewModel.panelShown.collectAsState()
-  val resumeDialogState by viewModel.resumeDialogState.collectAsState()
-  val isLoading by viewModel.isLoading.collectAsState()
-  val isSpinnerVisible by viewModel.isSpinnerVisible.collectAsState()
-  val showLoadingCircle by playerPrefs.showLoadingCircle.collectAsState()
-  val currentResumeState = resumeDialogState
   val noSheetOpen = sheetShown == Sheets.None && panelShown == Panels.None
-  val overlayDurationSec = playerPrefs.resumeOverlayDuration.get()
 
   val onOpenSheet: (Sheets) -> Unit = { viewModel.sheetShown.value = it }
   val onOpenPanel: (Panels) -> Unit = { viewModel.panelShown.value = it }
 
-  var showAudioProperties by remember { mutableStateOf(false) }
   var showAddToPlaylistDialog by remember { mutableStateOf(false) }
 
   val gesturePreferences = koinInject<GesturePreferences>()
@@ -651,150 +657,6 @@ fun AudioPlayerControls(
     Modifier
   }
 
-  @Composable
-  fun AudioBottomBar(modifier: Modifier = Modifier) {
-    if (audioBottomButtons.isEmpty()) return
-
-    Row(
-      modifier = modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(24.dp))
-        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-        .padding(vertical = 4.dp, horizontal = 4.dp),
-      horizontalArrangement = Arrangement.SpaceEvenly,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      audioBottomButtons.forEach { button ->
-        when (button) {
-          PlayerButton.EQUALIZER -> {
-            ActionBarButton(
-              icon = { Icon(Icons.Filled.Tune, contentDescription = stringResource(R.string.btn_label_equalizer)) },
-              active = equalizerState.isEnabled,
-              onClick = { onOpenSheet(Sheets.Equalizer) },
-            )
-          }
-          PlayerButton.SHUFFLE -> {
-            ActionBarButton(
-              icon = {
-                Icon(
-                  if (shuffleEnabled) Icons.Filled.ShuffleOn else Icons.Filled.Shuffle,
-                  contentDescription = stringResource(R.string.btn_label_shuffle),
-                )
-              },
-              active = shuffleEnabled,
-              onClick = { viewModel.toggleShuffle() },
-            )
-          }
-          PlayerButton.REPEAT_MODE -> {
-            ActionBarButton(
-              icon = {
-                Icon(
-                  when (repeatMode) {
-                    RepeatMode.OFF -> Icons.Filled.Repeat
-                    RepeatMode.ONE -> Icons.Filled.RepeatOne
-                    RepeatMode.ALL -> Icons.Filled.RepeatOn
-                  },
-                  contentDescription = stringResource(R.string.btn_label_repeat_mode),
-                )
-              },
-              active = repeatMode != RepeatMode.OFF,
-              onClick = { viewModel.cycleRepeatMode() },
-            )
-          }
-          PlayerButton.SLEEP_TIMER -> {
-            ActionBarButton(
-              icon = { Icon(Icons.Filled.Timer, contentDescription = stringResource(R.string.btn_label_sleep_timer)) },
-              active = sleepTimerTimeRemaining > 0,
-              onClick = { onOpenSheet(Sheets.SleepTimer) },
-            )
-          }
-          PlayerButton.VOLUME -> {
-            val isMuted by MPVLib.propBoolean["mute"].collectAsState()
-            ActionBarButton(
-              icon = {
-                Icon(
-                  if (isMuted == true) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                  contentDescription = stringResource(R.string.btn_label_volume),
-                )
-              },
-              active = isMuted == true,
-              onClick = { viewModel.toggleMute() },
-              onLongClick = { viewModel.displayVolumeSlider() },
-            )
-          }
-          PlayerButton.PLAYBACK_SPEED -> {
-            ActionBarButton(
-              icon = { Icon(Icons.Filled.Speed, contentDescription = stringResource(R.string.btn_label_speed)) },
-              active = (playbackSpeed ?: 1f) != 1f,
-              onClick = {
-                val cur = playbackSpeed ?: 1f
-                val next = if (cur >= 2f) 0.25f else cur + 0.25f
-                MPVLib.setPropertyFloat("speed", next.toFixed(2))
-              },
-              onLongClick = { onOpenSheet(Sheets.PlaybackSpeed) },
-            )
-          }
-          PlayerButton.AB_LOOP -> {
-            ActionBarButton(
-              icon = {
-                Text(
-                  text = "AB",
-                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                )
-              },
-              active = abLoopActive,
-              onClick = { viewModel.toggleABLoopExpanded() },
-            )
-          }
-          PlayerButton.CUSTOM_SKIP -> {
-            ActionBarButton(
-              icon = { Icon(Icons.Filled.FastForward, contentDescription = stringResource(R.string.btn_label_custom_skip)) },
-              active = false,
-              onClick = { viewModel.seekBy(customSkipDuration) },
-              onLongClick = { onOpenSheet(Sheets.CustomSkipDuration) },
-            )
-          }
-          PlayerButton.CUSTOM_SKIP_BACK -> {
-            ActionBarButton(
-              icon = { Icon(Icons.Filled.FastRewind, contentDescription = stringResource(R.string.btn_label_custom_skip_back)) },
-              active = false,
-              onClick = { viewModel.seekBy(-customSkipDuration) },
-              onLongClick = { onOpenSheet(Sheets.CustomSkipDuration) },
-            )
-          }
-          PlayerButton.AUDIO_TRACK -> {
-            ActionBarButton(
-              icon = { Icon(Icons.Filled.Audiotrack, contentDescription = stringResource(R.string.btn_label_audio)) },
-              active = false,
-              onClick = { onOpenSheet(Sheets.AudioTracks) },
-            )
-          }
-          PlayerButton.MORE_OPTIONS -> {
-            ActionBarButton(
-              icon = { Icon(Icons.Filled.Info, contentDescription = stringResource(R.string.btn_label_more)) },
-              active = false,
-              onClick = { showAudioProperties = true },
-            )
-          }
-          PlayerButton.BOOKMARKS_CHAPTERS, PlayerButton.CURRENT_CHAPTER -> {
-            ActionBarButton(
-              icon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = stringResource(R.string.btn_label_bookmarks)) },
-              active = false,
-              onClick = { onOpenSheet(Sheets.Playlist) },
-            )
-          }
-          else -> {
-            ActionBarButton(
-              icon = { Icon(button.icon, contentDescription = null) },
-              active = false,
-              onClick = {},
-            )
-          }
-        }
-      }
-    }
-  }
-
   // Show the system status bar and navigation bar while the audio player is visible,
   // and restore the video-player fullscreen state when it is disposed.
   val view = LocalView.current
@@ -849,11 +711,23 @@ fun AudioPlayerControls(
     Box(
       modifier = modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background),
+        .background(if (isStandbyMode) Color.Black else MaterialTheme.colorScheme.background)
+        .then(
+          if (isStandbyMode) {
+            Modifier.clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
+            ) {
+              viewModel.isAudioStandbyMode.value = false
+            }
+          } else {
+            Modifier
+          }
+        ),
     ) {
 
-    // Blurred album-art backdrop (only when artwork exists)
-    if (currentArtwork != null && !currentArtwork.isRecycled) {
+    // Blurred album-art backdrop (only when artwork exists and not in standby mode)
+    if (!isStandbyMode && currentArtwork != null && !currentArtwork.isRecycled) {
       Image(
         bitmap = remember(currentArtwork) { currentArtwork.asImageBitmap() },
         contentDescription = null,
@@ -865,7 +739,7 @@ fun AudioPlayerControls(
           .fillMaxSize()
           .background(MaterialTheme.colorScheme.background.copy(alpha = 0.72f)),
       )
-    } else {
+    } else if (!isStandbyMode) {
       Box(
         modifier = Modifier
           .fillMaxSize()
@@ -894,10 +768,10 @@ fun AudioPlayerControls(
           }
           .statusBarsPadding()
           .navigationBarsPadding()
-          .padding(horizontal = spacing.medium, vertical = spacing.extraSmall),
+          .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
       ) {
-        // ── Left Side: Album Art / Wireframe Sphere ──
+        // ── Left Side: Album Art / Visualizer ──
         Box(
           modifier = Modifier
             .weight(1f)
@@ -906,21 +780,22 @@ fun AudioPlayerControls(
         ) {
           Box(
             modifier = Modifier
-              .fillMaxHeight(0.85f)
+              .fillMaxHeight(0.88f)
               .aspectRatio(1f)
               .graphicsLayer {
                 scaleX = artScale
                 scaleY = artScale
-                this.shadowElevation = artElevation.toPx()
-                this.shape = RoundedCornerShape(artCornerRadius)
+                rotationZ = if (isCircularContainer && !displayVisualizer) vinylRotation.value else 0f
+                this.shadowElevation = if (isStandbyMode) 0f else artElevation.toPx()
+                this.shape = coverShape
                 this.clip = true
               }
-              .clip(RoundedCornerShape(artCornerRadius)),
+              .clip(coverShape),
           ) {
             Box(
               modifier = Modifier
                 .fillMaxSize()
-                .then(artworkGestureModifier),
+                .then(if (!isStandbyMode) artworkGestureModifier else Modifier),
             ) {
               if (displayVisualizer) {
                 if (artworkResolved) {
@@ -938,154 +813,121 @@ fun AudioPlayerControls(
           }
         }
 
-        Spacer(modifier = Modifier.width(spacing.medium))
+        Spacer(modifier = Modifier.width(24.dp))
 
         // ── Right Side: Controls ──
         Column(
           modifier = Modifier
             .weight(1.25f)
             .fillMaxHeight()
-            .padding(horizontal = spacing.small, vertical = spacing.extraSmall),
+            .padding(vertical = 4.dp),
           verticalArrangement = Arrangement.SpaceBetween,
         ) {
-          // Top bar: Back, Now Playing, Info
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .then(generalSwipeDownModifier),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+          // Top bar: AudioTopBar
+          AnimatedVisibility(
+            visible = !isStandbyMode,
+            enter = fadeIn(),
+            exit = fadeOut(),
           ) {
-            IconButton(onClick = performDismiss) {
-              Icon(
-                imageVector = Icons.Filled.KeyboardArrowDown,
-                contentDescription = "Back",
-                tint = MaterialTheme.colorScheme.onBackground,
-              )
-            }
-            Text(
-              text = "Now Playing",
-              style = MaterialTheme.typography.titleMedium,
-              color = MaterialTheme.colorScheme.onBackground,
+            AudioTopBar(
+              onDismiss = performDismiss,
+              onShowProperties = { viewModel.showAudioProperties.value = true },
+              buttonContainerColor = buttonContainerColor,
+              modifier = generalSwipeDownModifier,
             )
-            IconButton(onClick = { showAudioProperties = true }) {
-              Icon(
-                imageVector = Icons.Filled.Info,
-                contentDescription = "File info",
-                tint = MaterialTheme.colorScheme.onBackground,
-              )
-            }
           }
 
-          if (currentResumeState != null && noSheetOpen && !isLoading) {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-              ResumePlaybackOverlay(
-                positionText = currentResumeState.formattedTime,
-                durationMs = overlayDurationSec * 1000L,
-                onRestart = {
-                  viewModel.dismissResumeDialog()
-                  viewModel.seekTo(0)
-                  MPVLib.setPropertyInt("time-pos", 0)
-                },
-                onAutoDismiss = { viewModel.dismissResumeDialog() },
-              )
-            }
-          }
-
-          // Title & artist
-          Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-              text = mediaTitle,
-              style = MaterialTheme.typography.headlineSmall,
-              fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.onBackground,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            if (!artist.isNullOrBlank()) {
-              Text(
-                text = artist,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-
+          // Title & artist + Share & Add to Playlist row
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-              if (hasPlaylist || playlistInfo != null) {
-                Surface(
-                  shape = CircleShape,
-                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                  modifier = Modifier.clip(CircleShape).clickable { onOpenSheet(Sheets.Playlist) },
-                ) {
-                  Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+              Text(
+                text = mediaTitle,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = if (isStandbyMode) Color.White else MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Spacer(modifier = Modifier.height(4.dp))
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                if (!artist.isNullOrBlank()) {
+                  Text(
+                    text = artist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isStandbyMode) Color.White.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                  )
+                }
+                if (hasPlaylist && playlistInfo != null) {
+                  Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                      .clip(RoundedCornerShape(10.dp))
+                      .clickable { onOpenSheet(Sheets.Playlist) },
                   ) {
-                    Icon(Icons.AutoMirrored.Filled.QueueMusic, "Open queue", modifier = Modifier.size(13.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                      text = if (playlistInfo != null) "Track $playlistInfo" else "Queue",
-                      style = MaterialTheme.typography.bodySmall,
-                    )
+                    Row(
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                        contentDescription = "Queue",
+                        modifier = Modifier.size(13.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                      )
+                      Text(
+                        text = "Track $playlistInfo",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                      )
+                    }
                   }
                 }
-                InfoRowDot()
-              }
-              Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.clip(CircleShape).combinedClickable(
-                  onClick = {
-                    val cur = playbackSpeed ?: 1f
-                    val next = if (cur >= 2f) 0.25f else cur + 0.25f
-                    MPVLib.setPropertyFloat("speed", next.toFixed(2))
-                  },
-                  onLongClick = { onOpenSheet(Sheets.PlaybackSpeed) },
-                ),
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                ) {
-                  Icon(Icons.Filled.Speed, null, modifier = Modifier.size(13.dp))
-                  Spacer(Modifier.width(3.dp))
-                  Text("${(playbackSpeed ?: 1f).toFixed(2)}x", style = MaterialTheme.typography.bodySmall)
-                }
-              }
-              InfoRowDot()
-              Surface(
-                shape = CircleShape,
-                color = if (abLoopActive) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.clip(CircleShape).clickable { viewModel.toggleABLoopExpanded() },
-              ) {
-                Text(
-                  "A·B",
-                  style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                )
               }
             }
-            IconButton(onClick = { showAddToPlaylistDialog = true }, modifier = Modifier.size(32.dp)) {
-              Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, "Add to playlist")
+
+            AnimatedVisibility(
+              visible = !isStandbyMode,
+              enter = fadeIn(),
+              exit = fadeOut(),
+            ) {
+              // Add to playlist button
+              Surface(
+                shape = CircleShape,
+                color = buttonContainerColor,
+                modifier = Modifier
+                  .size(38.dp)
+                  .clip(CircleShape)
+                  .clickable { showAddToPlaylistDialog = true },
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                    contentDescription = "Add to playlist",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
+              }
             }
           }
 
           // Seekbar
           SeekbarWithTimers(
-            position            = { (position ?: 0).toFloat() },
-            duration            = (duration ?: 0).toFloat(),
+            position            = { precisePosition },
+            duration            = if (preciseDuration > 0) preciseDuration else (duration ?: 0).toFloat(),
             onValueChange       = { viewModel.seekTo(it.toInt()) },
             onValueChangeFinished = {},
             timersInverted      = Pair(false, invertDuration),
@@ -1094,83 +936,103 @@ fun AudioPlayerControls(
             chapters            = persistentListOf(),
             paused              = paused == true,
             seekbarStyle        = seekbarStyle,
-            timerColor          = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f),
+            timerColor          = if (whiteSeekBar || isStandbyMode) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f),
             timersBelow         = true,
             modifier            = Modifier.fillMaxWidth(),
           )
 
-          // Transport: |◄  ◄◄  ▶  ▶▶  ►|
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
+          // Transport: |<<  <<  Play/Pause pill  >>  >>|
+          AnimatedVisibility(
+            visible = !isStandbyMode,
+            enter = fadeIn(),
+            exit = fadeOut(),
           ) {
-            IconButton(onClick = { viewModel.playPrevious() }, enabled = hasPrevious) {
-              Icon(
-                imageVector = Icons.Filled.SkipPrevious,
-                contentDescription = "Previous",
-                tint = if (hasPrevious) MaterialTheme.colorScheme.onBackground
-                       else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.3f),
-                modifier = Modifier.size(30.dp),
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              // Merged Previous track (tap) / Rewind 5s (hold)
+              AudioTrackSeekButton(
+                painter = painterResource(R.drawable.ic_skip_previous_fast),
+                contentDescription = "Previous track (tap), Rewind 5s (hold)",
+                onClick = { if (hasPrevious) viewModel.playPrevious() else viewModel.seekTo(0) },
+                onHoldSeek = { viewModel.seekBy(-5) },
+                enabled = true,
+                containerColor = buttonContainerColor,
+                contentColor = MaterialTheme.colorScheme.onBackground,
+                buttonSize = 52.dp,
+                iconSize = 26.dp,
               )
-            }
-            Box(
-              modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .combinedClickable(
-                  onClick = { viewModel.seekBy(-customSkipDuration) },
-                  onLongClick = { onOpenSheet(Sheets.CustomSkipDuration) },
-                ),
-              contentAlignment = Alignment.Center,
-            ) {
-              Icon(Icons.Filled.FastRewind, "Rewind", modifier = Modifier.size(28.dp))
-            }
-            Surface(
-              onClick = { viewModel.pauseUnpause() },
-              shape = CircleShape,
-              color = MaterialTheme.colorScheme.primary,
-              modifier = Modifier
-                .size(58.dp)
-                .graphicsLayer {
-                  scaleX = playButtonScale
-                  scaleY = playButtonScale
-                },
-              interactionSource = playButtonInteractionSource,
-            ) {
-              Box(contentAlignment = Alignment.Center) {
-                Image(
-                  painter = rememberAnimatedVectorPainter(playToPauseIcon, atEnd = paused == false),
-                  contentDescription = if (paused == true) "Play" else "Pause",
-                  modifier = Modifier.size(32.dp),
-                  colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimary),
-                )
+
+              Surface(
+                onClick = { viewModel.pauseUnpause() },
+                shape = RoundedCornerShape(26.dp),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                  .weight(1f)
+                  .height(52.dp)
+                  .graphicsLayer {
+                    scaleX = playButtonScale
+                    scaleY = playButtonScale
+                  },
+                interactionSource = playButtonInteractionSource,
+                shadowElevation = 2.dp,
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.Center,
+                ) {
+                  Image(
+                    painter = rememberAnimatedVectorPainter(playToPauseIcon, atEnd = paused == false),
+                    contentDescription = if (paused == true) "Play" else "Pause",
+                    modifier = Modifier.size(24.dp),
+                    colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimary),
+                  )
+                  Spacer(Modifier.width(8.dp))
+                  Text(
+                    text = if (paused == true) "Play" else "Pause",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    maxLines = 1,
+                  )
+                }
               }
-            }
-            Box(
-              modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .combinedClickable(
-                  onClick = { viewModel.seekBy(customSkipDuration) },
-                  onLongClick = { onOpenSheet(Sheets.CustomSkipDuration) },
-                ),
-              contentAlignment = Alignment.Center,
-            ) {
-              Icon(Icons.Filled.FastForward, "Forward", modifier = Modifier.size(28.dp))
-            }
-            IconButton(onClick = { viewModel.playNext() }, enabled = hasNext) {
-              Icon(
-                imageVector = Icons.Filled.SkipNext,
-                contentDescription = "Next",
-                tint = if (hasNext) MaterialTheme.colorScheme.onBackground
-                       else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.3f),
-                modifier = Modifier.size(30.dp),
+
+              // Merged Next track (tap) / Fast Forward 5s (hold)
+              AudioTrackSeekButton(
+                painter = painterResource(R.drawable.ic_skip_next_fast),
+                contentDescription = "Next track (tap), Forward 5s (hold)",
+                onClick = { if (hasNext) viewModel.playNext() },
+                onHoldSeek = { viewModel.seekBy(5) },
+                enabled = true,
+                containerColor = buttonContainerColor,
+                contentColor = MaterialTheme.colorScheme.onBackground,
+                buttonSize = 52.dp,
+                iconSize = 26.dp,
               )
             }
           }
 
-          AudioBottomBar()
+          if (isStandbyMode) {
+            Box(
+              modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = "Tap anywhere to exit standby",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.4f),
+              )
+            }
+          } else {
+            AudioBottomBar(
+              viewModel = viewModel,
+              onOpenSheet = onOpenSheet,
+              buttonContainerColor = buttonContainerColor,
+            )
+          }
         }
       }
     } else {
@@ -1188,67 +1050,53 @@ fun AudioPlayerControls(
             else WindowInsets.statusBars
           )
           .navigationBarsPadding()
-          .padding(horizontal = spacing.large, vertical = spacing.small),
+          .padding(horizontal = spacing.medium, vertical = spacing.small),
       ) {
 
-        // ── Top bar ──────────────────────────────────────────────────────────
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .then(generalSwipeDownModifier),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
+        // ── Top Bar ──
+        AnimatedVisibility(
+          visible = !isStandbyMode,
+          enter = fadeIn(),
+          exit = fadeOut(),
         ) {
-          IconButton(onClick = performDismiss) {
-            Icon(
-              imageVector = Icons.Filled.KeyboardArrowDown,
-              contentDescription = "Back",
-              tint = MaterialTheme.colorScheme.onBackground,
-            )
-          }
-          Text(
-            text = "Now Playing",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
+          AudioTopBar(
+            onDismiss = performDismiss,
+            onShowProperties = { viewModel.showAudioProperties.value = true },
+            buttonContainerColor = buttonContainerColor,
+            modifier = generalSwipeDownModifier,
           )
-          IconButton(onClick = { showAudioProperties = true }) {
-            Icon(
-              imageVector = Icons.Filled.Info,
-              contentDescription = "File info",
-              tint = MaterialTheme.colorScheme.onBackground,
-            )
-          }
         }
 
         Spacer(
           modifier = Modifier
             .fillMaxWidth()
-            .weight(1f)
-            .then(generalSwipeDownModifier)
+            .height(28.dp)
+            .then(if (!isStandbyMode) generalSwipeDownModifier else Modifier)
         )
 
-        // ── Cover art / animated wireframe sphere ────────────────────────────
+        // ── Cover art / Visualizer (prominent 92% width) ──
         Surface(
           modifier = Modifier
-            .fillMaxWidth(0.78f)
+            .fillMaxWidth(0.92f)
             .aspectRatio(1f)
             .align(Alignment.CenterHorizontally)
             .graphicsLayer {
               scaleX = artScale
               scaleY = artScale
-              this.shadowElevation = artElevation.toPx()
-              this.shape = RoundedCornerShape(artCornerRadius)
+              rotationZ = if (isCircularContainer && !displayVisualizer) vinylRotation.value else 0f
+              this.shadowElevation = if (isStandbyMode) 0f else artElevation.toPx()
+              this.shape = coverShape
               this.clip = true
             }
-            .clip(RoundedCornerShape(artCornerRadius)),
-          shape = RoundedCornerShape(artCornerRadius),
-          shadowElevation = artElevation,
+            .clip(coverShape),
+          shape = coverShape,
+          shadowElevation = if (isStandbyMode) 0.dp else artElevation,
           color = Color.Transparent,
         ) {
           Box(
             modifier = Modifier
               .fillMaxSize()
-              .then(artworkGestureModifier),
+              .then(if (!isStandbyMode) artworkGestureModifier else Modifier),
           ) {
             if (displayVisualizer) {
               if (artworkResolved) {
@@ -1265,125 +1113,112 @@ fun AudioPlayerControls(
           }
         }
 
-        // ── Resume playback overlay positioned between art and controls ──────
-        Box(
+        AudioResumePlaybackSection(
+          viewModel = viewModel,
+          isStandbyMode = isStandbyMode,
+          noSheetOpen = noSheetOpen,
           modifier = Modifier
             .fillMaxWidth()
-            .weight(1f)
-            .then(generalSwipeDownModifier),
-          contentAlignment = Alignment.Center,
-        ) {
-          if (currentResumeState != null && noSheetOpen && !isLoading) {
-            ResumePlaybackOverlay(
-              positionText = currentResumeState.formattedTime,
-              durationMs = overlayDurationSec * 1000L,
-              onRestart = {
-                viewModel.dismissResumeDialog()
-                viewModel.seekTo(0)
-                MPVLib.setPropertyInt("time-pos", 0)
-              },
-              onAutoDismiss = { viewModel.dismissResumeDialog() },
-            )
-          }
-        }
-
-        // ── Title / artist ───────────────────────────────────────────────────
-        Text(
-          text = mediaTitle,
-          style = MaterialTheme.typography.headlineSmall,
-          fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.onBackground,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
+            .weight(1.0f)
+            .heightIn(min = 28.dp, max = 56.dp)
+            .then(if (!isStandbyMode) generalSwipeDownModifier else Modifier),
         )
-        if (!artist.isNullOrBlank()) {
-          Text(
-            text = artist,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
 
-        Spacer(modifier = Modifier.height(spacing.small))
-
-        // ── Info row: queue, speed, A-B loop, and Add to playlist ─────────────
+        // ── Title / artist + Share & Add to Playlist row ──
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          Column(
+            modifier = Modifier.weight(1f).padding(end = 12.dp)
           ) {
-            if (hasPlaylist || playlistInfo != null) {
-              Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.clip(CircleShape).clickable { onOpenSheet(Sheets.Playlist) },
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            Text(
+              text = mediaTitle,
+              style = MaterialTheme.typography.titleLarge,
+              fontWeight = FontWeight.Bold,
+              color = if (isStandbyMode) Color.White else MaterialTheme.colorScheme.onBackground,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              if (!artist.isNullOrBlank()) {
+                Text(
+                  text = artist,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = if (isStandbyMode) Color.White.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f, fill = false),
+                )
+              }
+              if (hasPlaylist && playlistInfo != null) {
+                Surface(
+                  shape = RoundedCornerShape(10.dp),
+                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onOpenSheet(Sheets.Playlist) },
                 ) {
-                  Icon(Icons.AutoMirrored.Filled.QueueMusic, "Open queue", modifier = Modifier.size(13.dp))
-                  Spacer(Modifier.width(4.dp))
-                  Text(
-                    text = if (playlistInfo != null) "Track $playlistInfo" else "Queue",
-                    style = MaterialTheme.typography.bodySmall,
-                  )
+                  Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                      contentDescription = "Queue",
+                      modifier = Modifier.size(13.dp),
+                      tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                      text = "Track $playlistInfo",
+                      style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                      color = MaterialTheme.colorScheme.onSurface,
+                    )
+                  }
                 }
               }
-              InfoRowDot()
-            }
-            Surface(
-              shape = CircleShape,
-              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-              modifier = Modifier.clip(CircleShape).combinedClickable(
-                onClick = {
-                  val cur = playbackSpeed ?: 1f
-                  val next = if (cur >= 2f) 0.25f else cur + 0.25f
-                  MPVLib.setPropertyFloat("speed", next.toFixed(2))
-                },
-                onLongClick = { onOpenSheet(Sheets.PlaybackSpeed) },
-              ),
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-              ) {
-                Icon(Icons.Filled.Speed, null, modifier = Modifier.size(13.dp))
-                Spacer(Modifier.width(3.dp))
-                Text("${(playbackSpeed ?: 1f).toFixed(2)}x", style = MaterialTheme.typography.bodySmall)
-              }
-            }
-            InfoRowDot()
-            Surface(
-              shape = CircleShape,
-              color = if (abLoopActive) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
-                      else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-              modifier = Modifier.clip(CircleShape).clickable { viewModel.toggleABLoopExpanded() },
-            ) {
-              Text(
-                "A·B",
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-              )
             }
           }
-          IconButton(onClick = { showAddToPlaylistDialog = true }, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, "Add to playlist")
+
+          AnimatedVisibility(
+            visible = !isStandbyMode,
+            enter = fadeIn(),
+            exit = fadeOut(),
+          ) {
+            // Add to playlist button
+            Surface(
+              shape = CircleShape,
+              color = buttonContainerColor,
+              modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .clickable { showAddToPlaylistDialog = true },
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                  contentDescription = "Add to playlist",
+                  tint = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.size(21.dp),
+                )
+              }
+            }
           }
         }
 
-        Spacer(modifier = Modifier.height(spacing.small))
+        Spacer(modifier = Modifier.weight(0.7f).heightIn(min = 14.dp, max = 28.dp))
 
-        // ── Seekbar (full width + timestamps below at ends) ───────────────
+        // ── Seekbar ──
         SeekbarWithTimers(
-          position            = { (position ?: 0).toFloat() },
-          duration            = (duration ?: 0).toFloat(),
+          position            = { precisePosition },
+          duration            = if (preciseDuration > 0) preciseDuration else (duration ?: 0).toFloat(),
           onValueChange       = { viewModel.seekTo(it.toInt()) },
           onValueChangeFinished = {},
           timersInverted      = Pair(false, invertDuration),
@@ -1392,317 +1227,158 @@ fun AudioPlayerControls(
           chapters            = persistentListOf(),
           paused              = paused == true,
           seekbarStyle        = seekbarStyle,
-          timerColor          = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f),
+          timerColor          = if (whiteSeekBar || isStandbyMode) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f),
           timersBelow         = true,
           modifier            = Modifier.fillMaxWidth(),
         )
 
-        Spacer(modifier = Modifier.height(spacing.small))
+        Spacer(modifier = Modifier.weight(0.42f).heightIn(min = 8.dp, max = 16.dp))
 
-        // ── Transport: |◄  ◄◄  ▶  ▶▶  ►| ────────────────────────────────────
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceEvenly,
-          verticalAlignment = Alignment.CenterVertically,
+        // ── Transport: |<<  <<  Play/Pause pill  >>  >>| ──
+        AnimatedVisibility(
+          visible = !isStandbyMode,
+          enter = fadeIn(),
+          exit = fadeOut(),
         ) {
-          IconButton(onClick = { viewModel.playPrevious() }, enabled = hasPrevious) {
-            Icon(
-              imageVector = Icons.Filled.SkipPrevious,
-              contentDescription = "Previous",
-              tint = if (hasPrevious) MaterialTheme.colorScheme.onBackground
-                     else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.3f),
-              modifier = Modifier.size(32.dp),
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            // Merged Previous track (tap) / Rewind 5s (hold)
+            AudioTrackSeekButton(
+              painter = painterResource(R.drawable.ic_skip_previous_fast),
+              contentDescription = "Previous track (tap), Rewind 5s (hold)",
+              onClick = { if (hasPrevious) viewModel.playPrevious() else viewModel.seekTo(0) },
+              onHoldSeek = { viewModel.seekBy(-5) },
+              enabled = true,
+              containerColor = buttonContainerColor,
+              contentColor = MaterialTheme.colorScheme.onBackground,
+              buttonSize = 60.dp,
+              iconSize = 30.dp,
             )
-          }
-          // Rewind: single tap seeks back, long-press opens skip-duration picker
-          Box(
-            modifier = Modifier
-              .size(48.dp)
-              .clip(CircleShape)
-              .combinedClickable(
-                onClick = { viewModel.seekBy(-customSkipDuration) },
-                onLongClick = { onOpenSheet(Sheets.CustomSkipDuration) },
-              ),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(Icons.Filled.FastRewind, "Rewind", modifier = Modifier.size(30.dp))
-          }
-          // Large play/pause with morphing vector animation and bounce
-          Surface(
-            onClick = { viewModel.pauseUnpause() },
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-              .size(64.dp)
-              .graphicsLayer {
-                scaleX = playButtonScale
-                scaleY = playButtonScale
-              },
-            interactionSource = playButtonInteractionSource,
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Image(
-                painter = rememberAnimatedVectorPainter(playToPauseIcon, atEnd = paused == false),
-                contentDescription = if (paused == true) "Play" else "Pause",
-                modifier = Modifier.size(36.dp),
-                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimary),
-              )
+
+            // Prominent center pill with animated icon and text label
+            Surface(
+              onClick = { viewModel.pauseUnpause() },
+              shape = RoundedCornerShape(30.dp),
+              color = MaterialTheme.colorScheme.primary,
+              modifier = Modifier
+                .weight(1f)
+                .height(60.dp)
+                .graphicsLayer {
+                  scaleX = playButtonScale
+                  scaleY = playButtonScale
+                },
+              interactionSource = playButtonInteractionSource,
+              shadowElevation = 2.dp,
+            ) {
+              Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+              ) {
+                Image(
+                  painter = rememberAnimatedVectorPainter(playToPauseIcon, atEnd = paused == false),
+                  contentDescription = if (paused == true) "Play" else "Pause",
+                  modifier = Modifier.size(26.dp),
+                  colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimary),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                  text = if (paused == true) "Play" else "Pause",
+                  style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                  ),
+                  color = MaterialTheme.colorScheme.onPrimary,
+                  maxLines = 1,
+                )
+              }
             }
-          }
-          // Forward: single tap seeks forward, long-press opens skip-duration picker
-          Box(
-            modifier = Modifier
-              .size(48.dp)
-              .clip(CircleShape)
-              .combinedClickable(
-                onClick = { viewModel.seekBy(customSkipDuration) },
-                onLongClick = { onOpenSheet(Sheets.CustomSkipDuration) },
-              ),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(Icons.Filled.FastForward, "Forward", modifier = Modifier.size(30.dp))
-          }
-          IconButton(onClick = { viewModel.playNext() }, enabled = hasNext) {
-            Icon(
-              imageVector = Icons.Filled.SkipNext,
-              contentDescription = "Next",
-              tint = if (hasNext) MaterialTheme.colorScheme.onBackground
-                     else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.3f),
-              modifier = Modifier.size(32.dp),
+
+            // Merged Next track (tap) / Fast Forward 5s (hold)
+            AudioTrackSeekButton(
+              painter = painterResource(R.drawable.ic_skip_next_fast),
+              contentDescription = "Next track (tap), Forward 5s (hold)",
+              onClick = { if (hasNext) viewModel.playNext() },
+              onHoldSeek = { viewModel.seekBy(5) },
+              enabled = true,
+              containerColor = buttonContainerColor,
+              contentColor = MaterialTheme.colorScheme.onBackground,
+              buttonSize = 60.dp,
+              iconSize = 30.dp,
             )
           }
         }
 
-        Spacer(modifier = Modifier.height(spacing.medium))
+        Spacer(modifier = Modifier.weight(0.8f).heightIn(min = 16.dp, max = 32.dp))
 
-        // ── Bottom action bar ─────────────────────────────────────────────────
-        AudioBottomBar()
+        // ── Bottom Action Bar / Standby Exit Hint ──
+        if (isStandbyMode) {
+          Box(
+            modifier = Modifier.fillMaxWidth().padding(bottom = spacing.medium),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = "Tap anywhere to exit standby",
+              style = MaterialTheme.typography.bodySmall,
+              color = Color.White.copy(alpha = 0.4f),
+            )
+          }
+        } else {
+          AudioBottomBar(
+            viewModel = viewModel,
+            onOpenSheet = onOpenSheet,
+            buttonContainerColor = buttonContainerColor,
+          )
+        }
 
-        Spacer(modifier = Modifier.height(spacing.small))
+        Spacer(modifier = Modifier.height(12.dp))
       } // end Column
     }
 
     // ── Volume Slider ───────────────────────────────────────────────────
-    val isVolumeSliderShown by viewModel.isVolumeSliderShown.collectAsState()
-    val volume by viewModel.currentVolume.collectAsState()
-    val mpvVolume by MPVLib.propInt["volume"].collectAsState()
-    val volumeSliderTimestamp by viewModel.volumeSliderTimestamp.collectAsState()
-    // True while the user's finger is on the slider — used to pause the auto-hide timer.
-    var isVolumeSliderInteracting by remember { mutableStateOf(false) }
+    AudioVolumeSliderOverlay(
+      viewModel = viewModel,
+      modifier = Modifier
+        .align(Alignment.CenterEnd)
+        .padding(end = spacing.extraLarge),
+    )
 
-    // Auto-hide: 3 s after the last interaction ends. The timer resets whenever
-    // volumeSliderTimestamp changes (new long-press) and is suspended while the user drags.
-    LaunchedEffect(volumeSliderTimestamp, isVolumeSliderInteracting) {
-        if (isVolumeSliderShown && volumeSliderTimestamp > 0 && !isVolumeSliderInteracting) {
-            delay(3000L)
-            viewModel.isVolumeSliderShown.update { false }
-        }
-    }
-
-    AnimatedVisibility(
-        isVolumeSliderShown,
-        enter = fadeIn() + slideInHorizontally { it },
-        exit = fadeOut() + slideOutHorizontally { it },
-        modifier = Modifier
-            .align(Alignment.CenterEnd)
-            .padding(end = spacing.extraLarge)
-    ) {
-        val boostCap by audioPrefs.volumeBoostCap.collectAsState()
-        val displayVolumeAsPercentage by playerPrefs.displayVolumeAsPercentage.collectAsState()
-        
-        val currentBoost = (mpvVolume ?: 100) - 100
-        val showBoost = boostCap > 0 || currentBoost > 0
-        val effBoostCap = maxOf(boostCap, currentBoost)
-        
-        VolumeSlider(
-            volume,
-            mpvVolume = mpvVolume ?: 100,
-            range = 0..viewModel.maxVolume,
-            boostRange = if (showBoost) 0..effBoostCap else null,
-            displayAsPercentage = displayVolumeAsPercentage,
-            isActive = isVolumeSliderInteracting,
-            onVolumeChange = { newVol -> viewModel.changeVolumeTo(newVol) },
-            onBoostVolumeChange = { newBoost -> viewModel.changeMPVVolumeTo(100 + newBoost) },
-            onInteractionChange = { active ->
-                isVolumeSliderInteracting = active
-                // Reset the auto-hide countdown each time the user starts a new drag.
-                if (active) viewModel.displayVolumeSlider()
-            },
-        )
+    // ── Resume Playback Floating Overlay (landscape only, non-displacing) ─────────────────
+    if (isLandscape) {
+      AudioLandscapeResumeOverlay(
+        viewModel = viewModel,
+        isStandbyMode = isStandbyMode,
+        noSheetOpen = noSheetOpen,
+      )
     }
 
     // ── A-B Loop floating panel ───────────────────────────────────────────
-    AnimatedVisibility(
-      visible = isABLoopExpanded,
-      enter = fadeIn(tween(200)) + slideInHorizontally { it },
-      exit  = fadeOut(tween(200)) + slideOutHorizontally { it },
+    AudioABLoopOverlay(
+      viewModel = viewModel,
       modifier = Modifier
         .align(Alignment.CenterEnd)
         .padding(end = spacing.large),
-    ) {
-      val btnSize = 40.dp
-      Surface(
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-        modifier = Modifier.height(btnSize),
-      ) {
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(2.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.padding(horizontal = 4.dp),
-        ) {
-          Surface(
-            shape = CircleShape,
-            color = if (abLoopA != null) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent,
-            modifier = Modifier
-              .height(btnSize - 4.dp).widthIn(min = btnSize - 4.dp)
-              .clip(CircleShape).clickable { viewModel.setLoopA() },
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Text(
-                text = if (abLoopA != null) viewModel.formatTimestamp(abLoopA!!) else "A",
-                style = MaterialTheme.typography.labelLarge,
-                color = if (abLoopA != null) MaterialTheme.colorScheme.onTertiaryContainer
-                        else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = if (abLoopA != null) 8.dp else 0.dp),
-              )
-            }
-          }
-          Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-            modifier = Modifier
-              .size(btnSize - 4.dp).clip(CircleShape)
-              .clickable { viewModel.clearABLoop(); viewModel.toggleABLoopExpanded() },
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(Icons.Filled.Close, "Clear loop",
-                tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
-            }
-          }
-          Surface(
-            shape = CircleShape,
-            color = if (abLoopB != null) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent,
-            modifier = Modifier
-              .height(btnSize - 4.dp).widthIn(min = btnSize - 4.dp)
-              .clip(CircleShape).clickable { viewModel.setLoopB() },
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Text(
-                text = if (abLoopB != null) viewModel.formatTimestamp(abLoopB!!) else "B",
-                style = MaterialTheme.typography.labelLarge,
-                color = if (abLoopB != null) MaterialTheme.colorScheme.onTertiaryContainer
-                        else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = if (abLoopB != null) 8.dp else 0.dp),
-              )
-            }
-          }
-        }
-      }
-    }
-  } // end root Box
-
-  // ── Shared sheets (speed, playlist, sleep-timer, etc.) ────────────────────
-  PlayerSheets(
-    viewModel            = viewModel,
-    sheetShown           = sheetShown,
-    subtitles            = persistentListOf(),
-    onAddSubtitle        = {},
-    onToggleSubtitle     = {},
-    isSubtitleSelected   = { false },
-    onRemoveSubtitle     = {},
-    audioTracks          = viewModel.audioTracks.collectAsState(persistentListOf()).value.toImmutableList(),
-    onAddAudio           = viewModel::addAudio,
-    onSelectAudio        = { viewModel.selectAudioTrack(it.id, it.title, it.lang) },
-    chapter              = null,
-    chapters             = persistentListOf(),
-    onSeekToChapter      = {},
-    decoder              = Decoder.AutoCopy,
-    onUpdateDecoder      = {},
-    speed                = playbackSpeed?.toFixed(2) ?: playerPrefs.defaultSpeed.get(),
-    onSpeedChange        = { MPVLib.setPropertyFloat("speed", it.toFixed(2)) },
-    onMakeDefaultSpeed   = { playerPrefs.defaultSpeed.set(it.toFixed(2)) },
-    onAddSpeedPreset     = { playerPrefs.speedPresets += it.toFixed(2).toString() },
-    onRemoveSpeedPreset  = { playerPrefs.speedPresets -= it.toFixed(2).toString() },
-    onResetSpeedPresets  = playerPrefs.speedPresets::delete,
-    speedPresets         = speedPresets.map { it.toFloat() }.sorted(),
-    onResetDefaultSpeed  = {
-      MPVLib.setPropertyFloat("speed", playerPrefs.defaultSpeed.deleteAndGet().toFixed(2))
-    },
-    sleepTimerTimeRemaining = sleepTimerTimeRemaining,
-    onStartSleepTimer    = viewModel::startTimer,
-    onOpenPanel          = onOpenPanel,
-    onShowSheet          = onOpenSheet,
-    onDismissRequest     = { onOpenSheet(Sheets.None) },
-  )
-
-  // Panels (EQ / audio delay)
-  PlayerPanels(
-    panelShown      = panelShown,
-    onDismissRequest = { onOpenPanel(Panels.None) },
-  )
-
-  // ── Fullscreen loading overlay ──────────────────────────────────────────
-  AnimatedVisibility(
-    visible = isLoading && showLoadingCircle && isSpinnerVisible,
-    enter = fadeIn(animationSpec = tween(150)),
-    exit = fadeOut(animationSpec = tween(200)),
-  ) {
-    Box(
-      modifier = Modifier
-        .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.85f)),
-      contentAlignment = Alignment.Center,
-    ) {
-      LoadingIndicator(modifier = Modifier.size(96.dp))
-    }
-  }
-
-  // Audio Properties sheet
-  if (showAudioProperties) {
-    AudioPropertiesSheet(path = currentPath, onDismiss = { showAudioProperties = false })
-  }
-
-  // Add to Playlist dialog
-  if (showAddToPlaylistDialog) {
-    val resolvedPath = currentPath ?: ""
-    val currentVideo = remember(resolvedPath, mediaTitle, activeArtist, duration) {
-      val path = resolvedPath
-      val uri = if (path.isNotBlank()) path.toUri() else android.net.Uri.EMPTY
-      Video(
-        id = 0L,
-        title = mediaTitle,
-        displayName = mediaTitle,
-        path = path,
-        uri = uri,
-        duration = (duration ?: 0).toLong() * 1000L,
-        durationFormatted = "",
-        size = 0L,
-        sizeFormatted = "",
-        dateModified = 0L,
-        dateAdded = 0L,
-        mimeType = "audio/*",
-        bucketId = "",
-        bucketDisplayName = "",
-        width = 0,
-        height = 0,
-        fps = 0f,
-        resolution = "",
-        isAudio = true,
-        artist = activeArtist ?: "",
-      )
-    }
-    AddToPlaylistDialog(
-      isOpen = true,
-      videos = listOf(currentVideo),
-      onDismiss = { showAddToPlaylistDialog = false },
-      onSuccess = { showAddToPlaylistDialog = false },
-      isMusicContext = true,
     )
+  } // end root Box
   }
-  }
+
+  // ── Sheets, Dialogs & Overlays ──
+  AudioPlayerDialogs(
+    viewModel = viewModel,
+    sheetShown = sheetShown,
+    onOpenSheet = onOpenSheet,
+    panelShown = panelShown,
+    onOpenPanel = onOpenPanel,
+    showAddToPlaylistDialog = showAddToPlaylistDialog,
+    onDismissAddToPlaylistDialog = { showAddToPlaylistDialog = false },
+    mediaTitle = mediaTitle,
+    artist = activeArtist,
+    currentPath = currentPath,
+    duration = duration,
+  )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2310,25 +1986,125 @@ private fun InfoRowDot() {
   )
 }
 
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Combined Skip & 5-Second Seek Button (Tap = Skip Track, Long Hold = Seek 5s)
+// ─────────────────────────────────────────────────────────────────────────────
+@Composable
+private fun AudioTrackSeekButton(
+  painter: androidx.compose.ui.graphics.painter.Painter,
+  contentDescription: String,
+  onClick: () -> Unit,
+  onHoldSeek: () -> Unit,
+  enabled: Boolean,
+  containerColor: Color,
+  contentColor: Color,
+  modifier: Modifier = Modifier,
+  buttonSize: Dp = 52.dp,
+  iconSize: Dp = 30.dp,
+) {
+  val haptic = LocalHapticFeedback.current
+  val currentOnClick by rememberUpdatedState(onClick)
+  val currentOnHoldSeek by rememberUpdatedState(onHoldSeek)
+  val viewConfiguration = LocalViewConfiguration.current
+  var isPressed by remember { mutableStateOf(false) }
+
+  val scale by animateFloatAsState(
+    targetValue = if (isPressed) 0.88f else 1.0f,
+    animationSpec = spring(
+      dampingRatio = Spring.DampingRatioMediumBouncy,
+      stiffness = Spring.StiffnessMediumLow
+    ),
+    label = "trackSeekScale"
+  )
+
+  Surface(
+    shape = CircleShape,
+    color = containerColor,
+    contentColor = if (enabled) contentColor else contentColor.copy(alpha = 0.35f),
+    modifier = modifier
+      .size(buttonSize)
+      .graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+      }
+      .clip(CircleShape)
+      .pointerInput(enabled) {
+        if (!enabled) return@pointerInput
+        awaitEachGesture {
+          val down = awaitFirstDown(requireUnconsumed = false)
+          down.consume()
+          isPressed = true
+
+          val upBeforeTimeout = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            waitForUpOrCancellation()
+          }
+
+          if (upBeforeTimeout != null) {
+            // Released before long press timeout -> Single tap
+            upBeforeTimeout.consume()
+            currentOnClick()
+            isPressed = false
+          } else {
+            // Held past timeout -> Long press seeking 5s
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            currentOnHoldSeek()
+
+            // Continue seeking while held
+            while (true) {
+              val up = withTimeoutOrNull(350L) {
+                waitForUpOrCancellation()
+              }
+              if (up != null) {
+                up.consume()
+                break
+              }
+              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+              currentOnHoldSeek()
+            }
+            isPressed = false
+          }
+        }
+      },
+  ) {
+    Box(contentAlignment = Alignment.Center) {
+      Icon(
+        painter = painter,
+        contentDescription = contentDescription,
+        modifier = Modifier.size(iconSize),
+      )
+    }
+  }
+}
+
 @Composable
 private fun ActionBarButton(
   icon: @Composable () -> Unit,
   active: Boolean,
   onClick: () -> Unit,
   onLongClick: (() -> Unit)? = null,
+  shape: androidx.compose.ui.graphics.Shape = CircleShape,
+  modifier: Modifier = Modifier.size(48.dp),
+  inactiveColor: Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
 ) {
   val haptic = LocalHapticFeedback.current
-  // Use a plain Box with combinedClickable instead of wrapping IconButton.
-  // IconButton consumes all pointer input internally, which prevents the combinedClickable
-  // modifier from ever receiving the long-press gesture. Box has no competing gesture handler.
-  Box(
-    modifier = Modifier
-      .size(48.dp)
-      .clip(CircleShape)
-      .then(
-        if (active) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), CircleShape)
-        else Modifier
-      )
+  val containerColor = if (active) {
+    MaterialTheme.colorScheme.primary
+  } else {
+    inactiveColor
+  }
+  val contentColor = if (active) {
+    MaterialTheme.colorScheme.onPrimary
+  } else {
+    MaterialTheme.colorScheme.onSurface
+  }
+
+  Surface(
+    shape = shape,
+    color = containerColor,
+    contentColor = contentColor,
+    modifier = modifier
+      .clip(shape)
       .combinedClickable(
         onClick = onClick,
         onLongClick = {
@@ -2338,15 +2114,16 @@ private fun ActionBarButton(
           }
         },
       ),
-    contentAlignment = Alignment.Center,
   ) {
-    androidx.compose.runtime.CompositionLocalProvider(
-      androidx.compose.material3.LocalContentColor provides (
-        if (active) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-      )
+    Box(
+      modifier = Modifier.fillMaxSize(),
+      contentAlignment = Alignment.Center,
     ) {
-      icon()
+      androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.material3.LocalContentColor provides contentColor,
+      ) {
+        icon()
+      }
     }
   }
 }
@@ -2518,14 +2295,6 @@ private fun RotatingVinylDisc(
         style = Stroke(width = 0.8.dp.toPx())
       )
 
-      // Lower decorative arc / divider on label
-      drawCircle(
-        color = onPrimaryColor.copy(alpha = 0.25f),
-        radius = labelRadius * 0.48f,
-        center = center,
-        style = Stroke(width = 0.9.dp.toPx())
-      )
-
       // ── 6. Center Spindle Hole ──
       // Outer black grommet shadow
       drawCircle(
@@ -2555,69 +2324,86 @@ private fun RotatingVinylDisc(
         center = center
       )
 
-      // ── 7. Curved Label Typography ──
+      // ── 7. Center Label Typography (Authentic Vinyl LP Aesthetics) ──
       val nativeCanvas = drawContext.canvas.nativeCanvas
+      val labelTypeface = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.BOLD)
 
-      // "JustPlayer" following the outside perimeter of the center label disc (top arc)
-      val labelTextRadius = labelRadius * 0.74f
-      val topArcPath = android.graphics.Path().apply {
-        addArc(
-          center.x - labelTextRadius,
-          center.y - labelTextRadius,
-          center.x + labelTextRadius,
-          center.y + labelTextRadius,
-          180f,
-          180f,
-        )
-      }
-      val topMeasure = android.graphics.PathMeasure(topArcPath, false)
-      val funkyTypeface = try {
-        android.graphics.Typeface.create("casual", android.graphics.Typeface.BOLD)
-      } catch (_: Exception) {
-        android.graphics.Typeface.create(android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD_ITALIC)
-      }
-
+      // Arched "JUSTPLAYER" along the upper circular arc (drawn character by character for 100% reliable Skia rendering)
+      val labelTextRadius = labelRadius * 0.62f
       val topPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         color = onPrimaryColor.copy(alpha = 0.95f).toArgb()
-        textSize = labelRadius * 0.22f
-        typeface = funkyTypeface
+        textSize = labelRadius * 0.165f
+        typeface = labelTypeface
         textAlign = android.graphics.Paint.Align.CENTER
-        letterSpacing = 0.06f
       }
-      nativeCanvas.drawTextOnPath(
-        "JustPlayer",
-        topArcPath,
-        topMeasure.length / 2f,
-        0f,
-        topPaint,
-      )
+      val brandText = "JUSTPLAYER"
+      val charWidths = FloatArray(brandText.length)
+      topPaint.getTextWidths(brandText, charWidths)
+      val extraSpacingDeg = 2.4f
+      val charAngleSpans = FloatArray(brandText.length) { i ->
+        (charWidths[i] / (2f * PI.toFloat() * labelTextRadius)) * 360f + extraSpacingDeg
+      }
+      val totalBrandAngle = charAngleSpans.sum() - extraSpacingDeg
+      var currentAngle = -90f - (totalBrandAngle / 2f)
+      for (i in brandText.indices) {
+        val midAngle = currentAngle + charAngleSpans[i] / 2f
+        nativeCanvas.save()
+        nativeCanvas.rotate(midAngle + 90f, center.x, center.y)
+        nativeCanvas.drawText(brandText[i].toString(), center.x, center.y - labelTextRadius, topPaint)
+        nativeCanvas.restore()
+        currentAngle += charAngleSpans[i]
+      }
 
-      // "STEREO" following perimeter from inside (bottom arc)
-      val stereoTextRadius = labelRadius * 0.58f
-      val bottomArcPath = android.graphics.Path().apply {
-        addArc(
-          center.x - stereoTextRadius,
-          center.y - stereoTextRadius,
-          center.x + stereoTextRadius,
-          center.y + stereoTextRadius,
-          180f,
-          -180f,
-        )
-      }
-      val bottomMeasure = android.graphics.PathMeasure(bottomArcPath, false)
-      val bottomPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        color = onPrimaryColor.copy(alpha = 0.75f).toArgb()
-        textSize = labelRadius * 0.11f
-        typeface = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.BOLD)
+      // Horizontal "STEREO" format badge in lower section
+      val stereoY = center.y + labelRadius * 0.52f
+      val stereoPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = onPrimaryColor.copy(alpha = 0.92f).toArgb()
+        textSize = labelRadius * 0.115f
+        typeface = labelTypeface
         textAlign = android.graphics.Paint.Align.CENTER
         letterSpacing = 0.28f
       }
-      nativeCanvas.drawTextOnPath(
+      nativeCanvas.drawText(
         "STEREO",
-        bottomArcPath,
-        bottomMeasure.length / 2f,
-        0f,
-        bottomPaint,
+        center.x,
+        stereoY,
+        stereoPaint,
+      )
+
+      // Flanking horizontal accent lines on sides of "STEREO"
+      val lineY = stereoY - labelRadius * 0.038f
+      val linePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = onPrimaryColor.copy(alpha = 0.35f).toArgb()
+        strokeWidth = 1.dp.toPx()
+      }
+      nativeCanvas.drawLine(
+        center.x - labelRadius * 0.65f,
+        lineY,
+        center.x - labelRadius * 0.26f,
+        lineY,
+        linePaint,
+      )
+      nativeCanvas.drawLine(
+        center.x + labelRadius * 0.26f,
+        lineY,
+        center.x + labelRadius * 0.65f,
+        lineY,
+        linePaint,
+      )
+
+      // Speed marking "33 1/3 RPM" below STEREO
+      val rpmPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = onPrimaryColor.copy(alpha = 0.60f).toArgb()
+        textSize = labelRadius * 0.085f
+        typeface = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.NORMAL)
+        textAlign = android.graphics.Paint.Align.CENTER
+        letterSpacing = 0.14f
+      }
+      nativeCanvas.drawText(
+        "33 1/3 RPM",
+        center.x,
+        stereoY + labelRadius * 0.18f,
+        rpmPaint,
       )
     }
   }
@@ -2792,4 +2578,641 @@ private fun PropRow(label: String, value: String) {
     )
   }
   Spacer(Modifier.height(6.dp))
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Extracted Subcomposables (dalvik register reduction)
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun AudioTopBar(
+  onDismiss: () -> Unit,
+  onShowProperties: () -> Unit,
+  buttonContainerColor: Color,
+  modifier: Modifier = Modifier,
+) {
+  Row(
+    modifier = modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    // Left: Circular collapse button
+    Surface(
+      shape = CircleShape,
+      color = buttonContainerColor,
+      modifier = Modifier
+        .size(42.dp)
+        .clip(CircleShape)
+        .clickable(onClick = onDismiss),
+    ) {
+      Box(contentAlignment = Alignment.Center) {
+        Icon(
+          imageVector = Icons.Filled.KeyboardArrowDown,
+          contentDescription = "Collapse",
+          tint = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.size(24.dp),
+        )
+      }
+    }
+
+    // Center: "Now Playing" title
+    Text(
+      text = "Now Playing",
+      style = MaterialTheme.typography.titleMedium,
+      fontWeight = FontWeight.SemiBold,
+      color = MaterialTheme.colorScheme.onSurface,
+    )
+
+    // Right: Song Info button (Queue button removed as already beside album artist)
+    Surface(
+      shape = CircleShape,
+      color = buttonContainerColor,
+      modifier = Modifier
+        .size(42.dp)
+        .clip(CircleShape)
+        .clickable(onClick = onShowProperties),
+    ) {
+      Box(contentAlignment = Alignment.Center) {
+        Icon(
+          imageVector = Icons.Filled.Info,
+          contentDescription = "Song info",
+          tint = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.size(20.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun AudioBottomBar(
+  viewModel: PlayerViewModel,
+  onOpenSheet: (Sheets) -> Unit,
+  buttonContainerColor: Color,
+  modifier: Modifier = Modifier,
+) {
+  val appearancePrefs = koinInject<AppearancePreferences>()
+  val playerPrefs = koinInject<PlayerPreferences>()
+
+  val audioBottomControlsPref by appearancePrefs.audioBottomControls.collectAsState()
+  val audioBottomButtons = remember(audioBottomControlsPref) {
+    appearancePrefs.parseButtons(audioBottomControlsPref, mutableSetOf())
+  }
+
+  val equalizerState by viewModel.equalizerState.collectAsState()
+  val shuffleEnabled by viewModel.shuffleEnabled.collectAsState()
+  val repeatMode by viewModel.repeatMode.collectAsState()
+  val sleepTimerTimeRemaining by viewModel.remainingTime.collectAsState()
+  val playbackSpeed by MPVLib.propFloat["speed"].collectAsState()
+  val abLoopA by viewModel.abLoopA.collectAsState()
+  val abLoopB by viewModel.abLoopB.collectAsState()
+  val isABLoopExpanded by viewModel.isABLoopExpanded.collectAsState()
+  val abLoopActive = abLoopA != null || abLoopB != null || isABLoopExpanded
+  val customSkipDuration by playerPrefs.customSkipDuration.collectAsState()
+
+  val isMuted by MPVLib.propBoolean["mute"].collectAsState()
+  val currentVolume by viewModel.currentVolume.collectAsState()
+  val mpvVolume by MPVLib.propInt["volume"].collectAsState()
+  val isVolumeMuted = isMuted == true || currentVolume <= 0 || (mpvVolume ?: 100) <= 0
+
+  Row(
+    modifier = modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    if (audioBottomButtons.isNotEmpty()) {
+      Row(
+        modifier = Modifier
+          .weight(1f)
+          .height(48.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        audioBottomButtons.forEachIndexed { index, button ->
+          val segmentShape = when {
+            audioBottomButtons.size == 1 -> RoundedCornerShape(24.dp)
+            index == 0 -> RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = 8.dp, bottomEnd = 8.dp)
+            index == audioBottomButtons.size - 1 -> RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 24.dp, bottomEnd = 24.dp)
+            else -> RoundedCornerShape(8.dp)
+          }
+          val buttonModifier = Modifier
+            .weight(1f)
+            .fillMaxHeight()
+
+          when (button) {
+            PlayerButton.EQUALIZER -> {
+              ActionBarButton(
+                icon = { Icon(Icons.Filled.Tune, contentDescription = stringResource(R.string.btn_label_equalizer), modifier = Modifier.size(22.dp)) },
+                active = equalizerState.isEnabled,
+                onClick = { onOpenSheet(Sheets.Equalizer) },
+                shape = segmentShape,
+                modifier = buttonModifier,
+                inactiveColor = buttonContainerColor,
+              )
+            }
+            PlayerButton.SHUFFLE -> {
+              ActionBarButton(
+                icon = {
+                  Icon(
+                    if (shuffleEnabled) Icons.Filled.ShuffleOn else Icons.Filled.Shuffle,
+                    contentDescription = stringResource(R.string.btn_label_shuffle),
+                    modifier = Modifier.size(22.dp),
+                  )
+                },
+                active = shuffleEnabled,
+                onClick = { viewModel.toggleShuffle() },
+                shape = segmentShape,
+                modifier = buttonModifier,
+                inactiveColor = buttonContainerColor,
+              )
+            }
+            PlayerButton.REPEAT_MODE -> {
+              ActionBarButton(
+                icon = {
+                  Icon(
+                    when (repeatMode) {
+                      RepeatMode.OFF -> Icons.Filled.Repeat
+                      RepeatMode.ONE -> Icons.Filled.RepeatOne
+                      RepeatMode.ALL -> Icons.Filled.RepeatOn
+                    },
+                    contentDescription = stringResource(R.string.btn_label_repeat_mode),
+                    modifier = Modifier.size(22.dp),
+                  )
+                },
+                active = repeatMode != RepeatMode.OFF,
+                onClick = { viewModel.cycleRepeatMode() },
+                shape = segmentShape,
+                modifier = buttonModifier,
+                inactiveColor = buttonContainerColor,
+              )
+            }
+            PlayerButton.SLEEP_TIMER -> {
+              ActionBarButton(
+                icon = { Icon(Icons.Filled.Bedtime, contentDescription = stringResource(R.string.btn_label_sleep_timer), modifier = Modifier.size(22.dp)) },
+                active = sleepTimerTimeRemaining > 0,
+                onClick = { onOpenSheet(Sheets.SleepTimer) },
+                shape = segmentShape,
+                modifier = buttonModifier,
+                inactiveColor = buttonContainerColor,
+              )
+            }
+            PlayerButton.VOLUME -> {
+              ActionBarButton(
+                icon = {
+                  Icon(
+                    if (isVolumeMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = stringResource(R.string.btn_label_volume),
+                    modifier = Modifier.size(22.dp),
+                  )
+                },
+                active = isVolumeMuted,
+                onClick = {
+                  if (currentVolume <= 0) {
+                    viewModel.changeVolumeTo((viewModel.maxVolume * 0.25f).toInt().coerceAtLeast(1))
+                  } else if ((mpvVolume ?: 100) <= 0) {
+                    viewModel.changeMPVVolumeTo(100)
+                  } else {
+                    viewModel.toggleMute()
+                  }
+                },
+                onLongClick = { viewModel.displayVolumeSlider() },
+                shape = segmentShape,
+                modifier = buttonModifier,
+                inactiveColor = buttonContainerColor,
+              )
+            }
+            PlayerButton.PLAYBACK_SPEED -> {
+              ActionBarButton(
+                icon = { Icon(Icons.Filled.Speed, contentDescription = stringResource(R.string.btn_label_speed), modifier = Modifier.size(22.dp)) },
+                active = (playbackSpeed ?: 1f) != 1f,
+                onClick = {
+                  val cur = playbackSpeed ?: 1f
+                  val next = if (cur >= 2f) 0.25f else cur + 0.25f
+                  MPVLib.setPropertyFloat("speed", next.toFixed(2))
+                },
+                onLongClick = { onOpenSheet(Sheets.PlaybackSpeed) },
+                shape = segmentShape,
+                modifier = buttonModifier,
+                inactiveColor = buttonContainerColor,
+              )
+            }
+            PlayerButton.AB_LOOP -> {
+              ActionBarButton(
+                icon = {
+                  Text(
+                    text = "AB",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                  )
+                },
+                active = abLoopActive,
+                onClick = { viewModel.toggleABLoopExpanded() },
+                shape = segmentShape,
+                modifier = buttonModifier,
+                inactiveColor = buttonContainerColor,
+              )
+            }
+            PlayerButton.CUSTOM_SKIP -> {
+              ActionBarButton(
+                icon = { Icon(Icons.Filled.FastForward, contentDescription = stringResource(R.string.btn_label_custom_skip), modifier = Modifier.size(22.dp)) },
+                active = false,
+                onClick = { viewModel.seekBy(customSkipDuration) },
+                onLongClick = { onOpenSheet(Sheets.CustomSkipDuration) },
+                shape = segmentShape,
+                modifier = buttonModifier,
+                inactiveColor = buttonContainerColor,
+              )
+            }
+            PlayerButton.CUSTOM_SKIP_BACK -> {
+              ActionBarButton(
+                icon = { Icon(Icons.Filled.FastRewind, contentDescription = stringResource(R.string.btn_label_custom_skip_back), modifier = Modifier.size(22.dp)) },
+                active = false,
+                onClick = { viewModel.seekBy(-customSkipDuration) },
+                onLongClick = { onOpenSheet(Sheets.CustomSkipDuration) },
+                shape = segmentShape,
+                modifier = buttonModifier,
+                inactiveColor = buttonContainerColor,
+              )
+            }
+            PlayerButton.AUDIO_TRACK -> {
+              ActionBarButton(
+                icon = { Icon(Icons.Filled.Audiotrack, contentDescription = stringResource(R.string.btn_label_audio), modifier = Modifier.size(22.dp)) },
+                active = false,
+                onClick = { onOpenSheet(Sheets.AudioTracks) },
+                shape = segmentShape,
+                modifier = buttonModifier,
+                inactiveColor = buttonContainerColor,
+              )
+            }
+            PlayerButton.MORE_OPTIONS -> {
+              ActionBarButton(
+                icon = { Icon(Icons.Filled.Info, contentDescription = stringResource(R.string.btn_label_more), modifier = Modifier.size(22.dp)) },
+                active = false,
+                onClick = { viewModel.showAudioProperties.value = true },
+                shape = segmentShape,
+                modifier = buttonModifier,
+                inactiveColor = buttonContainerColor,
+              )
+            }
+            PlayerButton.BOOKMARKS_CHAPTERS, PlayerButton.CURRENT_CHAPTER -> {
+              ActionBarButton(
+                icon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = stringResource(R.string.btn_label_bookmarks), modifier = Modifier.size(22.dp)) },
+                active = false,
+                onClick = { onOpenSheet(Sheets.Playlist) },
+                shape = segmentShape,
+                modifier = buttonModifier,
+                inactiveColor = buttonContainerColor,
+              )
+            }
+            else -> {
+              ActionBarButton(
+                icon = { Icon(button.icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
+                active = false,
+                onClick = {},
+                shape = segmentShape,
+                modifier = buttonModifier,
+                inactiveColor = buttonContainerColor,
+              )
+            }
+          }
+        }
+      }
+    }
+
+    // Right circular More Options button
+    Surface(
+      shape = CircleShape,
+      color = buttonContainerColor,
+      modifier = Modifier
+        .size(48.dp)
+        .clip(CircleShape)
+        .clickable { onOpenSheet(Sheets.More) },
+    ) {
+      Box(contentAlignment = Alignment.Center) {
+        Icon(
+          imageVector = Icons.Filled.MoreVert,
+          contentDescription = stringResource(R.string.btn_label_more),
+          tint = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.size(24.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun AudioResumePlaybackSection(
+  viewModel: PlayerViewModel,
+  isStandbyMode: Boolean,
+  noSheetOpen: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  val currentResumeState by viewModel.resumeDialogState.collectAsState()
+  val isLoading by viewModel.isLoading.collectAsState()
+  val playerPrefs = koinInject<PlayerPreferences>()
+  val overlayDurationSec by playerPrefs.resumeOverlayDuration.collectAsState()
+
+  Box(
+    modifier = modifier,
+    contentAlignment = Alignment.Center,
+  ) {
+    if (!isStandbyMode && currentResumeState != null && noSheetOpen && !isLoading) {
+      ResumePlaybackOverlay(
+        positionText = currentResumeState!!.formattedTime,
+        durationMs = overlayDurationSec * 1000L,
+        onRestart = {
+          viewModel.dismissResumeDialog()
+          viewModel.seekTo(0)
+          MPVLib.setPropertyInt("time-pos", 0)
+        },
+        onAutoDismiss = { viewModel.dismissResumeDialog() },
+      )
+    }
+  }
+}
+
+@Composable
+private fun AudioLandscapeResumeOverlay(
+  viewModel: PlayerViewModel,
+  isStandbyMode: Boolean,
+  noSheetOpen: Boolean,
+) {
+  val currentResumeState by viewModel.resumeDialogState.collectAsState()
+  val isLoading by viewModel.isLoading.collectAsState()
+  val playerPrefs = koinInject<PlayerPreferences>()
+  val overlayDurationSec by playerPrefs.resumeOverlayDuration.collectAsState()
+
+  if (!isStandbyMode && currentResumeState != null && noSheetOpen && !isLoading) {
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .windowInsetsPadding(WindowInsets.statusBars)
+        .padding(16.dp),
+      contentAlignment = Alignment.BottomStart,
+    ) {
+      ResumePlaybackOverlay(
+        positionText = currentResumeState!!.formattedTime,
+        durationMs = overlayDurationSec * 1000L,
+        onRestart = {
+          viewModel.dismissResumeDialog()
+          viewModel.seekTo(0)
+          MPVLib.setPropertyInt("time-pos", 0)
+        },
+        onAutoDismiss = { viewModel.dismissResumeDialog() },
+      )
+    }
+  }
+}
+
+@Composable
+private fun AudioVolumeSliderOverlay(
+  viewModel: PlayerViewModel,
+  modifier: Modifier = Modifier,
+) {
+  val isVolumeSliderShown by viewModel.isVolumeSliderShown.collectAsState()
+  val volume by viewModel.currentVolume.collectAsState()
+  val mpvVolume by MPVLib.propInt["volume"].collectAsState()
+  val volumeSliderTimestamp by viewModel.volumeSliderTimestamp.collectAsState()
+  var isVolumeSliderInteracting by remember { mutableStateOf(false) }
+
+  val audioPrefs = koinInject<AudioPreferences>()
+  val playerPrefs = koinInject<PlayerPreferences>()
+
+  LaunchedEffect(volumeSliderTimestamp, isVolumeSliderInteracting) {
+    if (isVolumeSliderShown && volumeSliderTimestamp > 0 && !isVolumeSliderInteracting) {
+      delay(3000L)
+      viewModel.isVolumeSliderShown.update { false }
+    }
+  }
+
+  AnimatedVisibility(
+    isVolumeSliderShown,
+    enter = fadeIn() + slideInHorizontally { it },
+    exit = fadeOut() + slideOutHorizontally { it },
+    modifier = modifier,
+  ) {
+    val boostCap by audioPrefs.volumeBoostCap.collectAsState()
+    val displayVolumeAsPercentage by playerPrefs.displayVolumeAsPercentage.collectAsState()
+
+    val currentBoost = (mpvVolume ?: 100) - 100
+    val showBoost = boostCap > 0 || currentBoost > 0
+    val effBoostCap = maxOf(boostCap, currentBoost)
+
+    VolumeSlider(
+      volume,
+      mpvVolume = mpvVolume ?: 100,
+      range = 0..viewModel.maxVolume,
+      boostRange = if (showBoost) 0..effBoostCap else null,
+      displayAsPercentage = displayVolumeAsPercentage,
+      isActive = isVolumeSliderInteracting,
+      onVolumeChange = { newVol -> viewModel.changeVolumeTo(newVol) },
+      onBoostVolumeChange = { newBoost -> viewModel.changeMPVVolumeTo(100 + newBoost) },
+      onInteractionChange = { active ->
+        isVolumeSliderInteracting = active
+        if (active) viewModel.displayVolumeSlider()
+      },
+    )
+  }
+}
+
+@Composable
+private fun AudioABLoopOverlay(
+  viewModel: PlayerViewModel,
+  modifier: Modifier = Modifier,
+) {
+  val isABLoopExpanded by viewModel.isABLoopExpanded.collectAsState()
+  val abLoopA by viewModel.abLoopA.collectAsState()
+  val abLoopB by viewModel.abLoopB.collectAsState()
+
+  AnimatedVisibility(
+    visible = isABLoopExpanded,
+    enter = fadeIn(tween(200)) + slideInHorizontally { it },
+    exit  = fadeOut(tween(200)) + slideOutHorizontally { it },
+    modifier = modifier,
+  ) {
+    val btnSize = 40.dp
+    Surface(
+      shape = MaterialTheme.shapes.extraLarge,
+      color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+      modifier = Modifier.height(btnSize),
+    ) {
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(horizontal = 4.dp),
+      ) {
+        Surface(
+          shape = CircleShape,
+          color = if (abLoopA != null) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent,
+          modifier = Modifier
+            .height(btnSize - 4.dp).widthIn(min = btnSize - 4.dp)
+            .clip(CircleShape).clickable { viewModel.setLoopA() },
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Text(
+              text = if (abLoopA != null) viewModel.formatTimestamp(abLoopA!!) else "A",
+              style = MaterialTheme.typography.labelLarge,
+              color = if (abLoopA != null) MaterialTheme.colorScheme.onTertiaryContainer
+                      else MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.padding(horizontal = if (abLoopA != null) 8.dp else 0.dp),
+            )
+          }
+        }
+        Surface(
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+          modifier = Modifier
+            .size(btnSize - 4.dp).clip(CircleShape)
+            .clickable { viewModel.clearABLoop(); viewModel.toggleABLoopExpanded() },
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Close, "Clear loop",
+              tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+          }
+        }
+        Surface(
+          shape = CircleShape,
+          color = if (abLoopB != null) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent,
+          modifier = Modifier
+            .height(btnSize - 4.dp).widthIn(min = btnSize - 4.dp)
+            .clip(CircleShape).clickable { viewModel.setLoopB() },
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Text(
+              text = if (abLoopB != null) viewModel.formatTimestamp(abLoopB!!) else "B",
+              style = MaterialTheme.typography.labelLarge,
+              color = if (abLoopB != null) MaterialTheme.colorScheme.onTertiaryContainer
+                      else MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.padding(horizontal = if (abLoopB != null) 8.dp else 0.dp),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AudioPlayerDialogs(
+  viewModel: PlayerViewModel,
+  sheetShown: Sheets,
+  onOpenSheet: (Sheets) -> Unit,
+  panelShown: Panels,
+  onOpenPanel: (Panels) -> Unit,
+  showAddToPlaylistDialog: Boolean,
+  onDismissAddToPlaylistDialog: () -> Unit,
+  mediaTitle: String,
+  artist: String?,
+  currentPath: String?,
+  duration: Int?,
+) {
+  val playerPrefs = koinInject<PlayerPreferences>()
+  val speedPresets by playerPrefs.speedPresets.collectAsState()
+  val playbackSpeed by MPVLib.propFloat["speed"].collectAsState()
+  val sleepTimerTimeRemaining by viewModel.remainingTime.collectAsState()
+
+  val isLoading by viewModel.isLoading.collectAsState()
+  val showLoadingCircle by playerPrefs.showLoadingCircle.collectAsState()
+  val isSpinnerVisible by viewModel.isSpinnerVisible.collectAsState()
+  val showAudioProperties by viewModel.showAudioProperties.collectAsState()
+
+  // ── Shared sheets (speed, playlist, sleep-timer, etc.) ────────────────────
+  PlayerSheets(
+    viewModel            = viewModel,
+    sheetShown           = sheetShown,
+    subtitles            = persistentListOf(),
+    onAddSubtitle        = {},
+    onToggleSubtitle     = {},
+    isSubtitleSelected   = { false },
+    onRemoveSubtitle     = {},
+    audioTracks          = viewModel.audioTracks.collectAsState(persistentListOf()).value.toImmutableList(),
+    onAddAudio           = viewModel::addAudio,
+    onSelectAudio        = { viewModel.selectAudioTrack(it.id, it.title, it.lang) },
+    chapter              = null,
+    chapters             = persistentListOf(),
+    onSeekToChapter      = {},
+    decoder              = Decoder.AutoCopy,
+    onUpdateDecoder      = {},
+    speed                = playbackSpeed?.toFixed(2) ?: playerPrefs.defaultSpeed.get(),
+    onSpeedChange        = { MPVLib.setPropertyFloat("speed", it.toFixed(2)) },
+    onMakeDefaultSpeed   = { playerPrefs.defaultSpeed.set(it.toFixed(2)) },
+    onAddSpeedPreset     = { playerPrefs.speedPresets += it.toFixed(2).toString() },
+    onRemoveSpeedPreset  = { playerPrefs.speedPresets -= it.toFixed(2).toString() },
+    onResetSpeedPresets  = playerPrefs.speedPresets::delete,
+    speedPresets         = speedPresets.map { it.toFloat() }.sorted(),
+    onResetDefaultSpeed  = {
+      MPVLib.setPropertyFloat("speed", playerPrefs.defaultSpeed.deleteAndGet().toFixed(2))
+    },
+    sleepTimerTimeRemaining = sleepTimerTimeRemaining,
+    onStartSleepTimer    = viewModel::startTimer,
+    onOpenPanel          = onOpenPanel,
+    onShowSheet          = onOpenSheet,
+    onDismissRequest     = { onOpenSheet(Sheets.None) },
+  )
+
+  // Panels (EQ / audio delay)
+  PlayerPanels(
+    panelShown      = panelShown,
+    onDismissRequest = { onOpenPanel(Panels.None) },
+  )
+
+  // ── Fullscreen loading overlay ──────────────────────────────────────────
+  AnimatedVisibility(
+    visible = isLoading && showLoadingCircle && isSpinnerVisible,
+    enter = fadeIn(animationSpec = tween(150)),
+    exit = fadeOut(animationSpec = tween(200)),
+  ) {
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.85f)),
+      contentAlignment = Alignment.Center,
+    ) {
+      LoadingIndicator(modifier = Modifier.size(96.dp))
+    }
+  }
+
+  // Audio Properties sheet
+  if (showAudioProperties) {
+    AudioPropertiesSheet(path = currentPath, onDismiss = { viewModel.showAudioProperties.value = false })
+  }
+
+  // Add to Playlist dialog
+  if (showAddToPlaylistDialog) {
+    val resolvedPath = currentPath ?: ""
+    val currentVideo = remember(resolvedPath, mediaTitle, artist, duration) {
+      val uri = if (resolvedPath.isNotBlank()) resolvedPath.toUri() else android.net.Uri.EMPTY
+      Video(
+        id = 0L,
+        title = mediaTitle,
+        displayName = mediaTitle,
+        path = resolvedPath,
+        uri = uri,
+        duration = (duration ?: 0).toLong() * 1000L,
+        durationFormatted = "",
+        size = 0L,
+        sizeFormatted = "",
+        dateModified = 0L,
+        dateAdded = 0L,
+        mimeType = "audio/*",
+        bucketId = "",
+        bucketDisplayName = "",
+        width = 0,
+        height = 0,
+        fps = 0f,
+        resolution = "",
+        isAudio = true,
+        artist = artist ?: "",
+      )
+    }
+    AddToPlaylistDialog(
+      isOpen = true,
+      videos = listOf(currentVideo),
+      onDismiss = onDismissAddToPlaylistDialog,
+      onSuccess = onDismissAddToPlaylistDialog,
+      isMusicContext = true,
+    )
+  }
 }

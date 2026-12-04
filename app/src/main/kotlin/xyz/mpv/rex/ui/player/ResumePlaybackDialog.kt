@@ -1,6 +1,7 @@
 package xyz.mpv.rex.ui.player
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -17,6 +18,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -43,17 +48,24 @@ fun ResumePlaybackOverlay(
     durationMs: Long,
     onRestart: () -> Unit,
     onAutoDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    // Auto-dismiss after durationMs
+    var isVisible by remember { mutableStateOf(false) }
+
+    // Auto-dismiss after durationMs with smooth exit transition
     LaunchedEffect(Unit) {
+        isVisible = true
         delay(durationMs)
+        isVisible = false
+        delay(250) // Allow exit animation to complete before removing from parent state
         onAutoDismiss()
     }
 
     AnimatedVisibility(
-        visible = true,
-        enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
-        exit  = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
+        visible = isVisible,
+        enter = fadeIn(tween(250)) + slideInVertically(tween(250)) { it / 3 },
+        exit  = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 3 },
+        modifier = modifier,
     ) {
         // PlayerUpdate is the same composable used by seek-time, speed, and chapter
         // overlays — it automatically applies the glass or flat surface style that

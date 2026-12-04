@@ -89,7 +89,7 @@ class AppearancePreferences(
   val audioBottomControls =
     preferenceStore.getString(
       "audio_bottom_controls",
-      "EQUALIZER,SHUFFLE,REPEAT_MODE,SLEEP_TIMER,VOLUME",
+      "BOOKMARKS_CHAPTERS,SLEEP_TIMER,SHUFFLE,PLAYBACK_SPEED,REPEAT_MODE",
     )
 
   fun parseButtons(

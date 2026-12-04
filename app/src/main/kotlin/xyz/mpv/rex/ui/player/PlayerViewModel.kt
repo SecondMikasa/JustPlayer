@@ -164,6 +164,9 @@ class PlayerViewModel(
   private val _isAudioMedia = MutableStateFlow(false)
   val isAudioMedia: StateFlow<Boolean> = _isAudioMedia.asStateFlow()
 
+  val isAudioStandbyMode = MutableStateFlow(false)
+  val showAudioProperties = MutableStateFlow(false)
+
   private val _isLoading = MutableStateFlow(true)
   val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
@@ -562,14 +565,15 @@ class PlayerViewModel(
 
     _customButtonManager.setup()
 
-    // Poll precise position when controls, seekbar, or gesture seek is visible (whether playing or paused)
+    // Poll precise position when controls, seekbar, gesture seek, or audio media is active (whether playing or paused)
     viewModelScope.launch {
       combine(
         controlsShown,
         seekBarShown,
-        isGestureSeeking
-      ) { controlsVisible, seekbarVisible, gestureSeeking ->
-        controlsVisible || seekbarVisible || gestureSeeking
+        isGestureSeeking,
+        isAudioMedia,
+      ) { controlsVisible, seekbarVisible, gestureSeeking, audioMedia ->
+        controlsVisible || seekbarVisible || gestureSeeking || audioMedia
       }.collectLatest { shouldPoll ->
         if (shouldPoll) {
           while (isActive) {
@@ -1200,6 +1204,9 @@ class PlayerViewModel(
     val newVolume = volume.coerceIn(0..maxVolume)
     host.audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, newVolume, 0)
     currentVolume.value = newVolume
+    if (newVolume > 0 && MPVLib.getPropertyBoolean("mute") == true) {
+      MPVLib.setPropertyBoolean("mute", false)
+    }
   }
 
   fun changeMPVVolumeTo(volume: Int) {
@@ -1207,13 +1214,23 @@ class PlayerViewModel(
   }
 
   fun displayVolumeSlider() {
+    currentVolume.value = host.audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
     isVolumeSliderShown.value = true
     volumeSliderTimestamp.value = System.currentTimeMillis()
   }
 
   fun toggleMute() {
     val currentMute = MPVLib.getPropertyBoolean("mute") ?: false
-    MPVLib.setPropertyBoolean("mute", !currentMute)
+    val currentVol = currentVolume.value
+    if (currentMute || currentVol <= 0) {
+      MPVLib.setPropertyBoolean("mute", false)
+      if (currentVol <= 0) {
+        val target = (maxVolume * 0.25f).toInt().coerceAtLeast(1)
+        changeVolumeTo(target)
+      }
+    } else {
+      MPVLib.setPropertyBoolean("mute", true)
+    }
   }
 
   // ==================== Video Aspect ====================

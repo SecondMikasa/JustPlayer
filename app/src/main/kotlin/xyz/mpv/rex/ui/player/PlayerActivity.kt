@@ -10,6 +10,7 @@ import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -19,8 +20,11 @@ import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
@@ -308,6 +312,33 @@ class PlayerActivity :
         }
       }
     }
+
+  private var volumeReceiverRegistered = false
+  private val volumeReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context?, intent: Intent?) {
+      syncSystemVolume()
+    }
+  }
+
+  private var volumeObserverRegistered = false
+  private val volumeObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+    override fun onChange(selfChange: Boolean) {
+      super.onChange(selfChange)
+      syncSystemVolume()
+    }
+  }
+
+  internal fun syncSystemVolume() {
+    val currentStreamVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+    if (viewModel.currentVolume.value != currentStreamVol) {
+      viewModel.currentVolume.value = currentStreamVol
+    }
+    if (currentStreamVol > 0 && MPVLib.getPropertyBoolean("mute") == true) {
+      MPVLib.setPropertyBoolean("mute", false)
+    } else if (currentStreamVol == 0 && MPVLib.getPropertyBoolean("mute") != true) {
+      MPVLib.setPropertyBoolean("mute", true)
+    }
+  }
 
   /**
    * Listener for audio focus changes.
@@ -968,6 +999,18 @@ class PlayerActivity :
         noisyReceiverRegistered = false
       }
     }
+    if (volumeReceiverRegistered) {
+      runCatching {
+        unregisterReceiver(volumeReceiver)
+        volumeReceiverRegistered = false
+      }
+    }
+    if (volumeObserverRegistered) {
+      runCatching {
+        contentResolver.unregisterContentObserver(volumeObserver)
+        volumeObserverRegistered = false
+      }
+    }
   }
 
   @RequiresApi(Build.VERSION_CODES.P)
@@ -1064,6 +1107,14 @@ class PlayerActivity :
         unregisterReceiver(noisyReceiver)
         noisyReceiverRegistered = false
       }
+      if (volumeReceiverRegistered) {
+        runCatching { unregisterReceiver(volumeReceiver) }
+        volumeReceiverRegistered = false
+      }
+      if (volumeObserverRegistered) {
+        runCatching { contentResolver.unregisterContentObserver(volumeObserver) }
+        volumeObserverRegistered = false
+      }
 
       // Handle background playback based on preferences
       val isEnding = isUserFinishing || isFinishing
@@ -1110,6 +1161,23 @@ class PlayerActivity :
         registerReceiver(noisyReceiver, filter)
         noisyReceiverRegistered = true
       }
+
+      if (!volumeReceiverRegistered) {
+        val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+        registerReceiver(volumeReceiver, filter)
+        volumeReceiverRegistered = true
+      }
+      if (!volumeObserverRegistered) {
+        runCatching {
+          contentResolver.registerContentObserver(
+            Settings.System.CONTENT_URI,
+            true,
+            volumeObserver
+          )
+          volumeObserverRegistered = true
+        }
+      }
+      syncSystemVolume()
 
       if (playerPreferences.rememberBrightness.get()) {
         val extraDim = playerPreferences.defaultExtraDim.get()
@@ -1332,12 +1400,9 @@ class PlayerActivity :
    * to the maximum allowed value if the system volume is lower than the maximum.
    */
   private fun updateVolume() {
-    viewModel.currentVolume.update {
-      audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).also { volume ->
-        if (volume < viewModel.maxVolume) {
-          viewModel.changeMPVVolumeTo(MAX_MPV_VOLUME)
-        }
-      }
+    syncSystemVolume()
+    if (viewModel.currentVolume.value < viewModel.maxVolume) {
+      viewModel.changeMPVVolumeTo(MAX_MPV_VOLUME)
     }
   }
 
@@ -3115,14 +3180,22 @@ class PlayerActivity :
       }
 
       KeyEvent.KEYCODE_VOLUME_UP -> {
-        if (viewModel.isAudioMedia.value) return super.onKeyDown(keyCode, event)
+        if (viewModel.isAudioMedia.value) {
+          audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+          syncSystemVolume()
+          return true
+        }
         viewModel.changeVolumeBy(1)
         viewModel.displayVolumeSlider()
         return true
       }
 
       KeyEvent.KEYCODE_VOLUME_DOWN -> {
-        if (viewModel.isAudioMedia.value) return super.onKeyDown(keyCode, event)
+        if (viewModel.isAudioMedia.value) {
+          audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+          syncSystemVolume()
+          return true
+        }
         viewModel.changeVolumeBy(-1)
         viewModel.displayVolumeSlider()
         return true
@@ -3176,7 +3249,7 @@ class PlayerActivity :
     event: KeyEvent?,
   ): Boolean {
     if ((keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) && viewModel.isAudioMedia.value) {
-      return super.onKeyUp(keyCode, event)
+      return true
     }
     event?.let {
       if (player.onKey(it)) return true

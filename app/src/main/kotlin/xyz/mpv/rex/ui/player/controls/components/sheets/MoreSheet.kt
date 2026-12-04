@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,12 +26,31 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.filled.Segment
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOn
+import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.ShuffleOn
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Widgets
@@ -39,6 +59,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -75,6 +96,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.Locale
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import xyz.mpv.rex.R
@@ -115,9 +138,12 @@ fun MoreSheet(
   onShowSheet: (Sheets) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val isAudioMedia by viewModel.isAudioMedia.collectAsState()
   val lastTab by viewModel.lastMoreSheetTab.collectAsState()
-  val pagerState = rememberPagerState(initialPage = lastTab.coerceIn(0, 4)) { 5 }
+  val tabCount = if (isAudioMedia) 3 else 5
+  val pagerState = rememberPagerState(initialPage = lastTab.coerceIn(0, tabCount - 1)) { tabCount }
   val scope = rememberCoroutineScope()
+  val configuration = LocalConfiguration.current
 
   // Persist tab change
   LaunchedEffect(pagerState) {
@@ -126,63 +152,115 @@ fun MoreSheet(
     }
   }
 
-  val tabs = listOf(
-    stringResource(R.string.player_sheets_tab_controls),
-    stringResource(R.string.player_sheets_tab_aesthetics),
-    stringResource(R.string.player_sheets_tab_gestures),
-    stringResource(R.string.player_sheets_tab_settings),
-    stringResource(R.string.player_sheets_tab_interaction),
-  )
+  val tabs = if (isAudioMedia) {
+    listOf(
+      stringResource(R.string.player_sheets_tab_controls),
+      stringResource(R.string.player_sheets_tab_aesthetics),
+      stringResource(R.string.player_sheets_tab_settings),
+    )
+  } else {
+    listOf(
+      stringResource(R.string.player_sheets_tab_controls),
+      stringResource(R.string.player_sheets_tab_aesthetics),
+      stringResource(R.string.player_sheets_tab_gestures),
+      stringResource(R.string.player_sheets_tab_settings),
+      stringResource(R.string.player_sheets_tab_interaction),
+    )
+  }
 
   PlayerSheet(
-    onDismissRequest,
-    modifier,
+    onDismissRequest = onDismissRequest,
+    modifier = modifier,
+    customMaxHeight = if (isAudioMedia) (configuration.screenHeightDp.dp * 0.72f) else null,
   ) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
         .animateContentSize(animationSpec = tween(durationMillis = 300))
     ) {
-      PrimaryScrollableTabRow(
-        selectedTabIndex = pagerState.currentPage,
-        containerColor = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.primary,
-        edgePadding = 12.dp,
-        divider = {}
-      ) {
-        tabs.forEachIndexed { index, title ->
-          Tab(
-            selected = pagerState.currentPage == index,
-            onClick = { 
-              scope.launch { pagerState.animateScrollToPage(index) }
-            },
-            selectedContentColor = MaterialTheme.colorScheme.primary,
-            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.height(44.dp).padding(horizontal = 4.dp),
-            text = {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-              ) {
-                Icon(
-                  imageVector = when(index) {
+      if (isAudioMedia) {
+        PrimaryTabRow(
+          selectedTabIndex = pagerState.currentPage,
+          containerColor = Color.Transparent,
+          contentColor = MaterialTheme.colorScheme.primary,
+          divider = {},
+          modifier = Modifier.padding(horizontal = 8.dp)
+        ) {
+          tabs.forEachIndexed { index, title ->
+            Tab(
+              selected = pagerState.currentPage == index,
+              onClick = { 
+                scope.launch { pagerState.animateScrollToPage(index) }
+              },
+              selectedContentColor = MaterialTheme.colorScheme.primary,
+              unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.height(44.dp).padding(horizontal = 2.dp),
+              text = {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                  Icon(
+                    imageVector = when (index) {
+                      0 -> Icons.Default.Widgets
+                      1 -> Icons.Default.Palette
+                      else -> Icons.Default.Settings
+                    },
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                  )
+                  Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (pagerState.currentPage == index) FontWeight.Bold else FontWeight.Medium
+                  )
+                }
+              }
+            )
+          }
+        }
+      } else {
+        PrimaryScrollableTabRow(
+          selectedTabIndex = pagerState.currentPage,
+          containerColor = Color.Transparent,
+          contentColor = MaterialTheme.colorScheme.primary,
+          edgePadding = 12.dp,
+          divider = {}
+        ) {
+          tabs.forEachIndexed { index, title ->
+            Tab(
+              selected = pagerState.currentPage == index,
+              onClick = { 
+                scope.launch { pagerState.animateScrollToPage(index) }
+              },
+              selectedContentColor = MaterialTheme.colorScheme.primary,
+              unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.height(44.dp).padding(horizontal = 4.dp),
+              text = {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                  Icon(
+                    imageVector = when (index) {
                       0 -> Icons.Default.Widgets
                       1 -> Icons.Default.Palette
                       2 -> Icons.Default.TouchApp
                       3 -> Icons.Default.Settings
                       else -> Icons.Default.Tune
-                  },
-                  contentDescription = null,
-                  modifier = Modifier.size(18.dp)
-                )
-                Text(
-                  text = title,
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = if (pagerState.currentPage == index) FontWeight.Bold else FontWeight.Medium
-                )
+                    },
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                  )
+                  Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (pagerState.currentPage == index) FontWeight.Bold else FontWeight.Medium
+                  )
+                }
               }
-            }
-          )
+            )
+          }
         }
       }
 
@@ -190,29 +268,38 @@ fun MoreSheet(
 
       HorizontalPager(
         state = pagerState,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 350.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top,
-        beyondViewportPageCount = 1
       ) { page ->
-        when (page) {
-          0 -> ControlsTab(
-            viewModel = viewModel,
-            onDismissRequest = onDismissRequest,
-            onShowSheet = onShowSheet
-          )
-          1 -> AestheticsTab()
-          2 -> GesturesTab()
-          3 -> SettingsTab(
-            remainingTime = remainingTime,
-            onStartTimer = onStartTimer,
-            onEnterFiltersPanel = onEnterFiltersPanel,
-            onAnime4KChanged = onAnime4KChanged,
-            onDismissRequest = onDismissRequest,
-            onShowSheet = onShowSheet,
-          )
-          4 -> InteractionTab()
+        if (isAudioMedia) {
+          when (page) {
+            0 -> ControlsTab(
+              viewModel = viewModel,
+              onDismissRequest = onDismissRequest,
+              onShowSheet = onShowSheet
+            )
+            1 -> AestheticsTab()
+            2 -> AudioSettingsTab()
+          }
+        } else {
+          when (page) {
+            0 -> ControlsTab(
+              viewModel = viewModel,
+              onDismissRequest = onDismissRequest,
+              onShowSheet = onShowSheet
+            )
+            1 -> AestheticsTab()
+            2 -> GesturesTab(isAudioMedia = false)
+            3 -> SettingsTab(
+              remainingTime = remainingTime,
+              onStartTimer = onStartTimer,
+              onEnterFiltersPanel = onEnterFiltersPanel,
+              onAnime4KChanged = onAnime4KChanged,
+              onDismissRequest = onDismissRequest,
+              onShowSheet = onShowSheet,
+            )
+            4 -> InteractionTab(isAudioMedia = false)
+          }
         }
       }
 
@@ -452,6 +539,18 @@ fun ControlsTab(
 ) {
   val appearancePreferences = koinInject<AppearancePreferences>()
   val playerPreferences = koinInject<PlayerPreferences>()
+  val isAudioMedia by viewModel.isAudioMedia.collectAsState()
+
+  if (isAudioMedia) {
+    AudioControlsContent(
+      viewModel = viewModel,
+      appearancePreferences = appearancePreferences,
+      playerPreferences = playerPreferences,
+      onDismissRequest = onDismissRequest,
+      onShowSheet = onShowSheet,
+    )
+    return
+  }
 
   val topRightControlsPref by appearancePreferences.topRightControls.collectAsState()
   val bottomRightControlsPref by appearancePreferences.bottomRightControls.collectAsState()
@@ -541,8 +640,8 @@ fun ControlsTab(
           // Functional filters (don't show buttons that can't work)
           when (button) {
               PlayerButton.SHUFFLE -> hasPlaylistSupport
-              PlayerButton.BOOKMARKS_CHAPTERS -> chapters.isNotEmpty()
-              PlayerButton.CURRENT_CHAPTER -> false
+              PlayerButton.BOOKMARKS_CHAPTERS -> hasPlaylistSupport || chapters.isNotEmpty()
+              PlayerButton.CURRENT_CHAPTER -> chapters.isNotEmpty()
               PlayerButton.AB_LOOP -> true // Always show in more sheet if missing from UI
               else -> true
           }
@@ -644,6 +743,475 @@ fun ControlsTab(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AudioControlsContent(
+  viewModel: PlayerViewModel,
+  appearancePreferences: AppearancePreferences,
+  playerPreferences: PlayerPreferences,
+  onDismissRequest: () -> Unit,
+  onShowSheet: (Sheets) -> Unit,
+) {
+  val audioBottomControlsPref by appearancePreferences.audioBottomControls.collectAsState()
+  val equalizerState by viewModel.equalizerState.collectAsState()
+  val shuffleEnabled by viewModel.shuffleEnabled.collectAsState()
+  val repeatMode by viewModel.repeatMode.collectAsState()
+  val isMuted by MPVLib.propBoolean["mute"].collectAsState()
+  val remainingTime by viewModel.remainingTime.collectAsState()
+  val loopA by viewModel.abLoopA.collectAsState()
+  val loopB by viewModel.abLoopB.collectAsState()
+  val isABExpanded by viewModel.isABLoopExpanded.collectAsState()
+  val playbackSpeed by MPVLib.propFloat["speed"].collectAsState(1f)
+  val isSpeedNonOne by remember(playbackSpeed) {
+    derivedStateOf { abs((playbackSpeed ?: 1f) - 1f) > 0.001f }
+  }
+  val playlist by viewModel.playlistManager.playlist.collectAsState(emptyList())
+  val hasPlaylistSupport = playlist.size > 1
+
+  val keepScreenOnWhenPaused by playerPreferences.keepScreenOnWhenPaused.collectAsState()
+  val savePositionOnQuit by playerPreferences.savePositionOnQuit.collectAsState()
+
+  val visibleOnDock = remember(audioBottomControlsPref) {
+    appearancePreferences.parseButtons(audioBottomControlsPref, mutableSetOf())
+  }
+  val audioCandidateButtons = remember {
+    listOf(
+      PlayerButton.PLAYBACK_SPEED,
+      PlayerButton.AB_LOOP,
+      PlayerButton.BOOKMARKS_CHAPTERS,
+      PlayerButton.MORE_OPTIONS,
+      PlayerButton.EQUALIZER,
+      PlayerButton.SLEEP_TIMER,
+      PlayerButton.SHUFFLE,
+      PlayerButton.REPEAT_MODE,
+      PlayerButton.VOLUME,
+    )
+  }
+  val audioOverflowButtons = remember(visibleOnDock, hasPlaylistSupport) {
+    audioCandidateButtons.filter { button ->
+      if (button in visibleOnDock) return@filter false
+      if (button == PlayerButton.SHUFFLE && !hasPlaylistSupport) return@filter false
+      true
+    }
+  }
+
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = MaterialTheme.spacing.medium)
+      .verticalScroll(rememberScrollState()),
+    verticalArrangement = Arrangement.spacedBy(10.dp)
+  ) {
+    // Standby Mode Hero Banner
+    Surface(
+      shape = RoundedCornerShape(20.dp),
+      color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(20.dp))
+        .clickable {
+          onDismissRequest()
+          viewModel.isAudioStandbyMode.value = true
+        },
+    ) {
+      Row(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+      ) {
+        Surface(
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+          modifier = Modifier.size(44.dp)
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Filled.Bedtime,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(22.dp)
+            )
+          }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+              text = "Standby Mode",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+            ) {
+              Text(
+                text = "OLED",
+                style = MaterialTheme.typography.labelSmall.copy(
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 10.sp
+                ),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+              )
+            }
+          }
+          Spacer(modifier = Modifier.height(2.dp))
+          Text(
+            text = "OLED black screen with cover art & seekbar",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+        Icon(
+          imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+          modifier = Modifier.size(20.dp)
+        )
+      }
+    }
+
+    // Quick Actions section
+    if (audioOverflowButtons.isNotEmpty()) {
+      Text(
+        text = "Quick Actions",
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp, start = 2.dp)
+      )
+
+      val chunkedButtons = audioOverflowButtons.chunked(2)
+      chunkedButtons.forEach { rowButtons ->
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          rowButtons.forEach { button ->
+            Box(modifier = Modifier.weight(1f)) {
+              when (button) {
+                PlayerButton.PLAYBACK_SPEED -> {
+                  AudioActionCard(
+                    icon = Icons.Filled.Speed,
+                    title = "Speed",
+                    subtitle = String.format(Locale.getDefault(), "%.2fx", playbackSpeed ?: 1f),
+                    active = isSpeedNonOne,
+                    onClick = { onShowSheet(Sheets.PlaybackSpeed) }
+                  )
+                }
+                PlayerButton.AB_LOOP -> {
+                  val active = loopA != null || loopB != null || isABExpanded
+                  val sub = when {
+                    loopA != null && loopB != null -> "Looping"
+                    loopA != null -> "Point A set"
+                    else -> "Off"
+                  }
+                  AudioActionCard(
+                    icon = Icons.AutoMirrored.Filled.Segment,
+                    title = stringResource(R.string.ab_loop_short),
+                    subtitle = sub,
+                    active = active,
+                    onClick = {
+                      viewModel.toggleABLoopExpanded()
+                      onDismissRequest()
+                    }
+                  )
+                }
+                PlayerButton.BOOKMARKS_CHAPTERS, PlayerButton.CURRENT_CHAPTER -> {
+                  AudioActionCard(
+                    icon = Icons.AutoMirrored.Filled.QueueMusic,
+                    title = "Queue",
+                    subtitle = if (playlist.isNotEmpty()) "${playlist.size} tracks" else "Playlist",
+                    active = false,
+                    onClick = { onShowSheet(Sheets.Playlist) }
+                  )
+                }
+                PlayerButton.MORE_OPTIONS -> {
+                  AudioActionCard(
+                    icon = Icons.Filled.Info,
+                    title = "Song Info",
+                    subtitle = "Audio details",
+                    active = false,
+                    onClick = {
+                      onDismissRequest()
+                      viewModel.showAudioProperties.value = true
+                    }
+                  )
+                }
+                PlayerButton.EQUALIZER -> {
+                  AudioActionCard(
+                    icon = Icons.Filled.Tune,
+                    title = stringResource(R.string.btn_label_equalizer),
+                    subtitle = if (equalizerState.isEnabled) "Enabled" else "Off",
+                    active = equalizerState.isEnabled,
+                    onClick = { onShowSheet(Sheets.Equalizer) }
+                  )
+                }
+                PlayerButton.SLEEP_TIMER -> {
+                  AudioActionCard(
+                    icon = Icons.Filled.Bedtime,
+                    title = stringResource(R.string.sleep_timer),
+                    subtitle = if (remainingTime > 0) DateUtils.formatElapsedTime(remainingTime.toLong()) else "Off",
+                    active = remainingTime > 0,
+                    onClick = { onShowSheet(Sheets.SleepTimer) }
+                  )
+                }
+                PlayerButton.SHUFFLE -> {
+                  AudioActionCard(
+                    icon = if (shuffleEnabled) Icons.Filled.ShuffleOn else Icons.Filled.Shuffle,
+                    title = stringResource(R.string.btn_label_shuffle),
+                    subtitle = if (shuffleEnabled) "On" else "Off",
+                    active = shuffleEnabled,
+                    onClick = { viewModel.toggleShuffle() }
+                  )
+                }
+                PlayerButton.REPEAT_MODE -> {
+                  val (icon, label) = when (repeatMode) {
+                    xyz.mpv.rex.ui.player.RepeatMode.OFF -> Icons.Filled.Repeat to "Off"
+                    xyz.mpv.rex.ui.player.RepeatMode.ONE -> Icons.Filled.RepeatOne to "One"
+                    xyz.mpv.rex.ui.player.RepeatMode.ALL -> Icons.Filled.RepeatOn to "All"
+                  }
+                  AudioActionCard(
+                    icon = icon,
+                    title = stringResource(R.string.btn_label_repeat_mode),
+                    subtitle = label,
+                    active = repeatMode != xyz.mpv.rex.ui.player.RepeatMode.OFF,
+                    onClick = { viewModel.cycleRepeatMode() }
+                  )
+                }
+                PlayerButton.VOLUME -> {
+                  AudioActionCard(
+                    icon = if (isMuted == true) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                    title = stringResource(R.string.btn_label_volume),
+                    subtitle = if (isMuted == true) "Muted" else "Volume",
+                    active = isMuted == true,
+                    onClick = {
+                      onDismissRequest()
+                      viewModel.displayVolumeSlider()
+                    }
+                  )
+                }
+                else -> {}
+              }
+            }
+          }
+          if (rowButtons.size == 1) {
+            Spacer(modifier = Modifier.weight(1f))
+          }
+        }
+      }
+    }
+
+    // Quick Settings Card
+    Text(
+      text = "Quick Settings",
+      style = MaterialTheme.typography.labelLarge,
+      fontWeight = FontWeight.SemiBold,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.padding(top = 4.dp, start = 2.dp)
+    )
+
+    Surface(
+      shape = RoundedCornerShape(16.dp),
+      color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+      modifier = Modifier.fillMaxWidth().padding(bottom = MaterialTheme.spacing.small)
+    ) {
+      Column(modifier = Modifier.padding(vertical = 4.dp)) {
+        InteractionSwitch(
+          label = stringResource(R.string.pref_player_keep_screen_on_when_paused_title),
+          description = stringResource(R.string.pref_player_keep_screen_on_when_paused_summary),
+          checked = keepScreenOnWhenPaused,
+          onCheckedChange = { playerPreferences.keepScreenOnWhenPaused.set(it) }
+        )
+        HorizontalDivider(
+          modifier = Modifier.padding(horizontal = 16.dp),
+          color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
+        )
+        InteractionSwitch(
+          label = stringResource(R.string.pref_player_save_position_on_quit),
+          description = stringResource(R.string.pref_player_save_position_on_quit_summary),
+          checked = savePositionOnQuit,
+          onCheckedChange = { playerPreferences.savePositionOnQuit.set(it) }
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun AudioActionCard(
+  icon: ImageVector,
+  title: String,
+  subtitle: String,
+  active: Boolean = false,
+  onClick: () -> Unit,
+) {
+  val surfaceColor = if (active) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+  val contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer
+                     else MaterialTheme.colorScheme.onSurface
+  val iconBgColor  = if (active) MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)
+                     else MaterialTheme.colorScheme.surfaceContainerHigh
+  val iconTint     = if (active) MaterialTheme.colorScheme.onSecondaryContainer
+                     else MaterialTheme.colorScheme.primary
+  val borderColor = BorderStroke(
+    1.dp,
+    if (active) MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)
+    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+  )
+
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = surfaceColor,
+    contentColor = contentColor,
+    border = borderColor,
+    modifier = Modifier
+      .fillMaxWidth()
+      .height(64.dp)
+      .clip(RoundedCornerShape(16.dp))
+      .clickable(onClick = onClick)
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+      Surface(
+        shape = CircleShape,
+        color = iconBgColor,
+        modifier = Modifier.size(38.dp)
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(20.dp)
+          )
+        }
+      }
+      Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.Center
+      ) {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.bodySmall,
+          color = if (active) contentColor.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+      }
+    }
+  }
+}
+
+@Composable
+fun AudioSettingsTab() {
+  val playerPreferences = koinInject<PlayerPreferences>()
+
+  val keepScreenOnWhenPaused by playerPreferences.keepScreenOnWhenPaused.collectAsState()
+  val savePositionOnQuit by playerPreferences.savePositionOnQuit.collectAsState()
+  val askResumePlayback by playerPreferences.askResumePlayback.collectAsState()
+  val resumeOverlayDuration by playerPreferences.resumeOverlayDuration.collectAsState()
+  val autoPiPOnNavigation by playerPreferences.autoPiPOnNavigation.collectAsState()
+
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = MaterialTheme.spacing.medium)
+      .verticalScroll(rememberScrollState()),
+    verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
+  ) {
+    Text(
+      text = stringResource(R.string.player_sheets_tab_settings),
+      style = MaterialTheme.typography.titleLarge,
+      modifier = Modifier.padding(bottom = MaterialTheme.spacing.small)
+    )
+
+    // Player Orientation Preference Item
+    OrientationPreferenceItem()
+
+    InteractionSwitch(
+      label = stringResource(R.string.pref_player_keep_screen_on_when_paused_title),
+      description = stringResource(R.string.pref_player_keep_screen_on_when_paused_summary),
+      checked = keepScreenOnWhenPaused,
+      onCheckedChange = { playerPreferences.keepScreenOnWhenPaused.set(it) }
+    )
+
+    InteractionSwitch(
+      label = stringResource(R.string.pref_player_save_position_on_quit),
+      description = stringResource(R.string.pref_player_save_position_on_quit_summary),
+      checked = savePositionOnQuit,
+      onCheckedChange = { playerPreferences.savePositionOnQuit.set(it) }
+    )
+
+    InteractionSwitch(
+      label = stringResource(R.string.pref_player_ask_resume_title),
+      description = stringResource(R.string.pref_player_ask_resume_summary),
+      checked = askResumePlayback,
+      enabled = savePositionOnQuit,
+      onCheckedChange = { playerPreferences.askResumePlayback.set(it) }
+    )
+
+    val durationEnabled = savePositionOnQuit && askResumePlayback
+    Surface(
+      shape = MaterialTheme.shapes.medium,
+      color = MaterialTheme.colorScheme.surfaceContainerLow,
+      modifier = Modifier
+        .fillMaxWidth()
+        .alpha(if (durationEnabled) 1f else 0.5f),
+    ) {
+      Column(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = stringResource(R.string.pref_player_resume_overlay_duration_title),
+            style = MaterialTheme.typography.bodyLarge,
+          )
+          Text(
+            text = stringResource(R.string.pref_player_resume_overlay_duration_value, resumeOverlayDuration),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+        androidx.compose.material3.Slider(
+          value = resumeOverlayDuration.toFloat(),
+          onValueChange = { playerPreferences.resumeOverlayDuration.set(it.toInt()) },
+          valueRange = 1f..10f,
+          steps = 8,
+          enabled = durationEnabled,
+          modifier = Modifier.fillMaxWidth(),
+        )
+      }
+    }
+
+    InteractionSwitch(
+      label = stringResource(R.string.pref_auto_pip_title),
+      description = stringResource(R.string.pref_auto_pip_summary),
+      checked = autoPiPOnNavigation,
+      onCheckedChange = { playerPreferences.autoPiPOnNavigation.set(it) }
+    )
+  }
+}
+
 @Composable
 fun AestheticsTab() {
   val appearancePreferences = koinInject<AppearancePreferences>()
@@ -723,7 +1291,7 @@ fun AestheticsTab() {
 }
 
 @Composable
-fun GesturesTab() {
+fun GesturesTab(isAudioMedia: Boolean = false) {
   val playerPreferences = koinInject<PlayerPreferences>()
   val gesturePreferences = koinInject<GesturePreferences>()
 
@@ -747,7 +1315,7 @@ fun GesturesTab() {
     verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
   ) {
     Text(
-      text = stringResource(R.string.player_sheets_tab_gestures),
+      text = stringResource(if (isAudioMedia) R.string.pref_player_orientation else R.string.player_sheets_tab_gestures),
       style = MaterialTheme.typography.titleLarge,
       modifier = Modifier.padding(bottom = MaterialTheme.spacing.small)
     )
@@ -755,97 +1323,99 @@ fun GesturesTab() {
     // Player Orientation Preference Item
     OrientationPreferenceItem()
 
-    InteractionSwitch(
-      label = stringResource(R.string.pref_player_gestures_brightness),
-      description = stringResource(R.string.pref_player_gestures_brightness),
-      checked = brightnessGesture,
-      onCheckedChange = { playerPreferences.brightnessGesture.set(it) }
-    )
-
-    if (brightnessGesture) {
-      val enableExtraDim by playerPreferences.enableExtraDim.collectAsState()
+    if (!isAudioMedia) {
       InteractionSwitch(
-        label = stringResource(R.string.pref_player_gestures_extra_dim),
-        description = stringResource(R.string.pref_player_gestures_extra_dim_summary),
-        checked = enableExtraDim,
-        onCheckedChange = { playerPreferences.enableExtraDim.set(it) }
+        label = stringResource(R.string.pref_player_gestures_brightness),
+        description = stringResource(R.string.pref_player_gestures_brightness),
+        checked = brightnessGesture,
+        onCheckedChange = { playerPreferences.brightnessGesture.set(it) }
+      )
+
+      if (brightnessGesture) {
+        val enableExtraDim by playerPreferences.enableExtraDim.collectAsState()
+        InteractionSwitch(
+          label = stringResource(R.string.pref_player_gestures_extra_dim),
+          description = stringResource(R.string.pref_player_gestures_extra_dim_summary),
+          checked = enableExtraDim,
+          onCheckedChange = { playerPreferences.enableExtraDim.set(it) }
+        )
+      }
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_player_gestures_volume),
+        description = stringResource(R.string.pref_player_gestures_volume),
+        checked = volumeGesture,
+        onCheckedChange = { playerPreferences.volumeGesture.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_player_gestures_pinch_to_zoom),
+        description = stringResource(R.string.pref_player_gestures_pinch_to_zoom),
+        checked = pinchToZoomGesture,
+        onCheckedChange = { playerPreferences.pinchToZoomGesture.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_player_gestures_horizontal_swipe_to_seek),
+        description = stringResource(R.string.pref_player_gestures_horizontal_swipe_to_seek),
+        checked = horizontalSwipeToSeek,
+        onCheckedChange = { playerPreferences.horizontalSwipeToSeek.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_gesture_reverse_double_tap_title),
+        description = stringResource(R.string.pref_gesture_reverse_double_tap_summary),
+        checked = reverseDoubleTap,
+        onCheckedChange = { gesturePreferences.reverseDoubleTap.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_gesture_prevent_seekbar_tap_title),
+        description = stringResource(R.string.pref_gesture_prevent_seekbar_tap_summary),
+        checked = preventSeekbarTap,
+        onCheckedChange = { gesturePreferences.preventSeekbarTap.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_gesture_use_single_tap_for_center_title),
+        description = stringResource(R.string.pref_gesture_use_single_tap_for_center_summary),
+        checked = useSingleTapForCenter,
+        onCheckedChange = { gesturePreferences.useSingleTapForCenter.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_gesture_use_single_tap_for_left_right_title),
+        description = stringResource(R.string.pref_gesture_use_single_tap_for_left_right_summary),
+        checked = useSingleTapForLeftRight,
+        onCheckedChange = { gesturePreferences.useSingleTapForLeftRight.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_player_gestures_swipe_to_subtitle_seek_title),
+        description = stringResource(R.string.pref_player_gestures_swipe_to_subtitle_seek_summary),
+        checked = swipeToSubtitleSeek,
+        onCheckedChange = { playerPreferences.swipeToSubtitleSeek.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_player_gestures_move_subtitle_by_dragging_title),
+        description = stringResource(R.string.pref_player_gestures_move_subtitle_by_dragging_summary),
+        checked = moveSubtitleByDragging,
+        onCheckedChange = { playerPreferences.moveSubtitleByDragging.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_player_gestures_pan_and_zoom),
+        description = stringResource(R.string.pref_player_gestures_pan_and_zoom_summary),
+        checked = panAndZoomEnabled,
+        onCheckedChange = { playerPreferences.panAndZoomEnabled.set(it) }
       )
     }
-
-    InteractionSwitch(
-      label = stringResource(R.string.pref_player_gestures_volume),
-      description = stringResource(R.string.pref_player_gestures_volume),
-      checked = volumeGesture,
-      onCheckedChange = { playerPreferences.volumeGesture.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.pref_player_gestures_pinch_to_zoom),
-      description = stringResource(R.string.pref_player_gestures_pinch_to_zoom),
-      checked = pinchToZoomGesture,
-      onCheckedChange = { playerPreferences.pinchToZoomGesture.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.pref_player_gestures_horizontal_swipe_to_seek),
-      description = stringResource(R.string.pref_player_gestures_horizontal_swipe_to_seek),
-      checked = horizontalSwipeToSeek,
-      onCheckedChange = { playerPreferences.horizontalSwipeToSeek.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.pref_gesture_reverse_double_tap_title),
-      description = stringResource(R.string.pref_gesture_reverse_double_tap_summary),
-      checked = reverseDoubleTap,
-      onCheckedChange = { gesturePreferences.reverseDoubleTap.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.pref_gesture_prevent_seekbar_tap_title),
-      description = stringResource(R.string.pref_gesture_prevent_seekbar_tap_summary),
-      checked = preventSeekbarTap,
-      onCheckedChange = { gesturePreferences.preventSeekbarTap.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.pref_gesture_use_single_tap_for_center_title),
-      description = stringResource(R.string.pref_gesture_use_single_tap_for_center_summary),
-      checked = useSingleTapForCenter,
-      onCheckedChange = { gesturePreferences.useSingleTapForCenter.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.pref_gesture_use_single_tap_for_left_right_title),
-      description = stringResource(R.string.pref_gesture_use_single_tap_for_left_right_summary),
-      checked = useSingleTapForLeftRight,
-      onCheckedChange = { gesturePreferences.useSingleTapForLeftRight.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.pref_player_gestures_swipe_to_subtitle_seek_title),
-      description = stringResource(R.string.pref_player_gestures_swipe_to_subtitle_seek_summary),
-      checked = swipeToSubtitleSeek,
-      onCheckedChange = { playerPreferences.swipeToSubtitleSeek.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.pref_player_gestures_move_subtitle_by_dragging_title),
-      description = stringResource(R.string.pref_player_gestures_move_subtitle_by_dragging_summary),
-      checked = moveSubtitleByDragging,
-      onCheckedChange = { playerPreferences.moveSubtitleByDragging.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.pref_player_gestures_pan_and_zoom),
-      description = stringResource(R.string.pref_player_gestures_pan_and_zoom_summary),
-      checked = panAndZoomEnabled,
-      onCheckedChange = { playerPreferences.panAndZoomEnabled.set(it) }
-    )
   }
 }
 
 @Composable
-fun InteractionTab() {
+fun InteractionTab(isAudioMedia: Boolean = false) {
   val playerPreferences = koinInject<PlayerPreferences>()
 
   val playlistMode by playerPreferences.playlistMode.collectAsState()
@@ -875,129 +1445,184 @@ fun InteractionTab() {
       modifier = Modifier.padding(bottom = MaterialTheme.spacing.small)
     )
 
-    InteractionSwitch(
-      label = stringResource(R.string.pref_autoplay_title),
-      description = stringResource(R.string.pref_autoplay_summary),
-      checked = playlistMode,
-      onCheckedChange = { playerPreferences.playlistMode.set(it) }
-    )
+    if (isAudioMedia) {
+      InteractionSwitch(
+        label = stringResource(R.string.pref_player_save_position_on_quit),
+        description = stringResource(R.string.pref_player_save_position_on_quit_summary),
+        checked = savePositionOnQuit,
+        onCheckedChange = { playerPreferences.savePositionOnQuit.set(it) }
+      )
 
-    InteractionSwitch(
-      label = stringResource(R.string.pref_player_autoplay_next_video),
-      description = stringResource(if (autoplayNextVideo) R.string.pref_player_autoplay_next_video_summary_on else R.string.pref_player_autoplay_next_video_summary_off),
-      checked = autoplayNextVideo,
-      onCheckedChange = { playerPreferences.autoplayNextVideo.set(it) }
-    )
+      InteractionSwitch(
+        label = stringResource(R.string.pref_player_ask_resume_title),
+        description = stringResource(R.string.pref_player_ask_resume_summary),
+        checked = askResumePlayback,
+        enabled = savePositionOnQuit,
+        onCheckedChange = { playerPreferences.askResumePlayback.set(it) }
+      )
 
-    InteractionSwitch(
-      label = stringResource(R.string.pref_player_show_seekbar_when_seeking_title),
-      description = stringResource(R.string.pref_player_show_seekbar_when_seeking_summary),
-      checked = showSeekBarWhenSeeking,
-      onCheckedChange = { playerPreferences.showSeekBarWhenSeeking.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.show_splash_ovals_on_double_tap_to_seek),
-      description = stringResource(R.string.show_splash_ovals_on_double_tap_to_seek),
-      checked = showDoubleTapOvals,
-      onCheckedChange = { playerPreferences.showDoubleTapOvals.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.pref_player_show_circular_double_tap_seek_title),
-      description = stringResource(R.string.pref_player_show_circular_double_tap_seek_summary),
-      checked = showCircularDoubleTapSeek,
-      onCheckedChange = { playerPreferences.showCircularDoubleTapSeek.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.show_time_on_double_tap_to_seek),
-      description = stringResource(R.string.show_time_on_double_tap_to_seek),
-      checked = showSeekTimeWhileSeeking,
-      onCheckedChange = { playerPreferences.showSeekTimeWhileSeeking.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.pref_player_use_precise_seeking),
-      description = stringResource(R.string.pref_player_use_precise_seeking),
-      checked = usePreciseSeeking,
-      onCheckedChange = { playerPreferences.usePreciseSeeking.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.pref_player_hide_osd_text_title),
-      description = stringResource(R.string.pref_player_hide_osd_text_summary),
-      checked = hideOsdText,
-      onCheckedChange = { playerPreferences.hideOsdText.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.pref_player_keep_screen_on_when_paused_title),
-      description = stringResource(R.string.pref_player_keep_screen_on_when_paused_summary),
-      checked = keepScreenOnWhenPaused,
-      onCheckedChange = { playerPreferences.keepScreenOnWhenPaused.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.pref_player_save_position_on_quit),
-      description = stringResource(R.string.pref_player_save_position_on_quit_summary),
-      checked = savePositionOnQuit,
-      onCheckedChange = { playerPreferences.savePositionOnQuit.set(it) }
-    )
-
-    InteractionSwitch(
-      label = stringResource(R.string.pref_player_ask_resume_title),
-      description = stringResource(R.string.pref_player_ask_resume_summary),
-      checked = askResumePlayback,
-      enabled = savePositionOnQuit,
-      onCheckedChange = { playerPreferences.askResumePlayback.set(it) }
-    )
-
-    // Duration slider – only active when both parent toggles are on
-    val durationEnabled = savePositionOnQuit && askResumePlayback
-    Surface(
-      shape = MaterialTheme.shapes.medium,
-      color = MaterialTheme.colorScheme.surfaceContainerLow,
-      modifier = Modifier
-        .fillMaxWidth()
-        .alpha(if (durationEnabled) 1f else 0.5f),
-    ) {
-      Column(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+      val durationEnabled = savePositionOnQuit && askResumePlayback
+      Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+          .fillMaxWidth()
+          .alpha(if (durationEnabled) 1f else 0.5f),
       ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
+        Column(
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
-          Text(
-            text = stringResource(R.string.pref_player_resume_overlay_duration_title),
-            style = MaterialTheme.typography.bodyLarge,
-          )
-          Text(
-            text = stringResource(R.string.pref_player_resume_overlay_duration_value, resumeOverlayDuration),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold,
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text(
+              text = stringResource(R.string.pref_player_resume_overlay_duration_title),
+              style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+              text = stringResource(R.string.pref_player_resume_overlay_duration_value, resumeOverlayDuration),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.primary,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+          androidx.compose.material3.Slider(
+            value = resumeOverlayDuration.toFloat(),
+            onValueChange = { playerPreferences.resumeOverlayDuration.set(it.toInt()) },
+            valueRange = 1f..10f,
+            steps = 8,
+            enabled = durationEnabled,
+            modifier = Modifier.fillMaxWidth(),
           )
         }
-        androidx.compose.material3.Slider(
-          value = resumeOverlayDuration.toFloat(),
-          onValueChange = { playerPreferences.resumeOverlayDuration.set(it.toInt()) },
-          valueRange = 1f..10f,
-          steps = 8, // 1,2,3,4,5,6,7,8,9,10 → 8 steps between
-          enabled = durationEnabled,
-          modifier = Modifier.fillMaxWidth(),
-        )
       }
-    }
+    } else {
+      InteractionSwitch(
+        label = stringResource(R.string.pref_autoplay_title),
+        description = stringResource(R.string.pref_autoplay_summary),
+        checked = playlistMode,
+        onCheckedChange = { playerPreferences.playlistMode.set(it) }
+      )
 
-    InteractionSwitch(
-      label = stringResource(R.string.pref_auto_pip_title),
-      description = stringResource(R.string.pref_auto_pip_summary),
-      checked = autoPiPOnNavigation,
-      onCheckedChange = { playerPreferences.autoPiPOnNavigation.set(it) }
-    )
+      InteractionSwitch(
+        label = stringResource(R.string.pref_player_autoplay_next_video),
+        description = stringResource(if (autoplayNextVideo) R.string.pref_player_autoplay_next_video_summary_on else R.string.pref_player_autoplay_next_video_summary_off),
+        checked = autoplayNextVideo,
+        onCheckedChange = { playerPreferences.autoplayNextVideo.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_player_show_seekbar_when_seeking_title),
+        description = stringResource(R.string.pref_player_show_seekbar_when_seeking_summary),
+        checked = showSeekBarWhenSeeking,
+        onCheckedChange = { playerPreferences.showSeekBarWhenSeeking.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.show_splash_ovals_on_double_tap_to_seek),
+        description = stringResource(R.string.show_splash_ovals_on_double_tap_to_seek),
+        checked = showDoubleTapOvals,
+        onCheckedChange = { playerPreferences.showDoubleTapOvals.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_player_show_circular_double_tap_seek_title),
+        description = stringResource(R.string.pref_player_show_circular_double_tap_seek_summary),
+        checked = showCircularDoubleTapSeek,
+        onCheckedChange = { playerPreferences.showCircularDoubleTapSeek.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.show_time_on_double_tap_to_seek),
+        description = stringResource(R.string.show_time_on_double_tap_to_seek),
+        checked = showSeekTimeWhileSeeking,
+        onCheckedChange = { playerPreferences.showSeekTimeWhileSeeking.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_player_use_precise_seeking),
+        description = stringResource(R.string.pref_player_use_precise_seeking),
+        checked = usePreciseSeeking,
+        onCheckedChange = { playerPreferences.usePreciseSeeking.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_player_hide_osd_text_title),
+        description = stringResource(R.string.pref_player_hide_osd_text_summary),
+        checked = hideOsdText,
+        onCheckedChange = { playerPreferences.hideOsdText.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_player_keep_screen_on_when_paused_title),
+        description = stringResource(R.string.pref_player_keep_screen_on_when_paused_summary),
+        checked = keepScreenOnWhenPaused,
+        onCheckedChange = { playerPreferences.keepScreenOnWhenPaused.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_player_save_position_on_quit),
+        description = stringResource(R.string.pref_player_save_position_on_quit_summary),
+        checked = savePositionOnQuit,
+        onCheckedChange = { playerPreferences.savePositionOnQuit.set(it) }
+      )
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_player_ask_resume_title),
+        description = stringResource(R.string.pref_player_ask_resume_summary),
+        checked = askResumePlayback,
+        enabled = savePositionOnQuit,
+        onCheckedChange = { playerPreferences.askResumePlayback.set(it) }
+      )
+
+      // Duration slider – only active when both parent toggles are on
+      val durationEnabled = savePositionOnQuit && askResumePlayback
+      Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+          .fillMaxWidth()
+          .alpha(if (durationEnabled) 1f else 0.5f),
+      ) {
+        Column(
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text(
+              text = stringResource(R.string.pref_player_resume_overlay_duration_title),
+              style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+              text = stringResource(R.string.pref_player_resume_overlay_duration_value, resumeOverlayDuration),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.primary,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+          androidx.compose.material3.Slider(
+            value = resumeOverlayDuration.toFloat(),
+            onValueChange = { playerPreferences.resumeOverlayDuration.set(it.toInt()) },
+            valueRange = 1f..10f,
+            steps = 8, // 1,2,3,4,5,6,7,8,9,10 → 8 steps between
+            enabled = durationEnabled,
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+      }
+
+      InteractionSwitch(
+        label = stringResource(R.string.pref_auto_pip_title),
+        description = stringResource(R.string.pref_auto_pip_summary),
+        checked = autoPiPOnNavigation,
+        onCheckedChange = { playerPreferences.autoPiPOnNavigation.set(it) }
+      )
+    }
   }
 }
 
