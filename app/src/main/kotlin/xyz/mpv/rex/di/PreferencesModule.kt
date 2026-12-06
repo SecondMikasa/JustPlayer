@@ -8,6 +8,7 @@ import xyz.mpv.rex.preferences.BrowserPreferences
 import xyz.mpv.rex.preferences.DecoderPreferences
 import xyz.mpv.rex.preferences.FoldersPreferences
 import xyz.mpv.rex.preferences.GesturePreferences
+import xyz.mpv.rex.preferences.LockedFolderPreferences
 import xyz.mpv.rex.preferences.PlayerPreferences
 import xyz.mpv.rex.preferences.SettingsManager
 import xyz.mpv.rex.preferences.SubtitlesPreferences
@@ -33,6 +34,7 @@ val PreferencesModule =
     singleOf(::AdvancedPreferences)
     single { BrowserPreferences(get(), androidContext()) }
     singleOf(::FoldersPreferences)
+    singleOf(::LockedFolderPreferences)
     singleOf(::SettingsManager)
     singleOf(::UiPreferences)
     singleOf(::PlayerTutorialManager)

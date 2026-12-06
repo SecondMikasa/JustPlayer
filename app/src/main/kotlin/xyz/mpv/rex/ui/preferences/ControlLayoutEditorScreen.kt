@@ -48,6 +48,7 @@ import xyz.mpv.rex.R
 import xyz.mpv.rex.preferences.AppearancePreferences
 import xyz.mpv.rex.preferences.PlayerButton
 import xyz.mpv.rex.preferences.allPlayerButtons
+import xyz.mpv.rex.preferences.audioPlayerButtons
 import xyz.mpv.rex.preferences.preference.Preference
 import xyz.mpv.rex.preferences.preference.deleteAndGet
 import xyz.mpv.rex.presentation.Screen
@@ -131,9 +132,14 @@ data class ControlLayoutEditorScreen(
             .filter { it !in onBothScreens }
             .mapNotNull { try { PlayerButton.valueOf(it) } catch (_: Exception) { null } }
         } else {
-          prefToEdit.get().split(',')
+          val parsed = prefToEdit.get().split(',')
             .filter(String::isNotBlank)
             .mapNotNull { try { PlayerButton.valueOf(it) } catch (_: Exception) { null } }
+          if (region == ControlRegion.AUDIO_BOTTOM) {
+            parsed.filter { it in audioPlayerButtons }
+          } else {
+            parsed
+          }
         }
       )
     }
@@ -190,24 +196,8 @@ data class ControlLayoutEditorScreen(
     ) { padding ->
       ProvidePreferenceLocals {
         val gridState = rememberLazyGridState()
-        val audioApplicableButtons = remember {
-          listOf(
-            PlayerButton.BOOKMARKS_CHAPTERS,
-            PlayerButton.EQUALIZER,
-            PlayerButton.SHUFFLE,
-            PlayerButton.REPEAT_MODE,
-            PlayerButton.SLEEP_TIMER,
-            PlayerButton.VOLUME,
-            PlayerButton.PLAYBACK_SPEED,
-            PlayerButton.AB_LOOP,
-            PlayerButton.CUSTOM_SKIP,
-            PlayerButton.CUSTOM_SKIP_BACK,
-            PlayerButton.AUDIO_TRACK,
-            PlayerButton.MORE_OPTIONS,
-          )
-        }
         val availableButtons = remember(region) {
-          if (region == ControlRegion.AUDIO_BOTTOM) audioApplicableButtons
+          if (region == ControlRegion.AUDIO_BOTTOM) audioPlayerButtons
           else allPlayerButtons.filter { it != PlayerButton.NONE }
         }
         val reorderableState = rememberReorderableLazyGridState(gridState) { from, to ->
@@ -346,7 +336,7 @@ data class ControlLayoutEditorScreen(
           }
 
           item(span = { GridItemSpan(maxLineSpan) }) {
-            IconsLegend(buttons = if (region == ControlRegion.AUDIO_BOTTOM) audioApplicableButtons else allPlayerButtons)
+            IconsLegend(buttons = if (region == ControlRegion.AUDIO_BOTTOM) audioPlayerButtons else allPlayerButtons)
             Spacer(Modifier.height(16.dp))
           }
         }

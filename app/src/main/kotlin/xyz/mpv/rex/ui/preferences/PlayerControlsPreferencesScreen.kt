@@ -48,6 +48,7 @@ import xyz.mpv.rex.R
 import xyz.mpv.rex.preferences.AppearancePreferences
 import xyz.mpv.rex.preferences.PlayerButton
 import xyz.mpv.rex.preferences.allPlayerButtons
+import xyz.mpv.rex.preferences.audioPlayerButtons
 import xyz.mpv.rex.preferences.PlayerPreferences
 import xyz.mpv.rex.preferences.SeekbarStyle
 import xyz.mpv.rex.preferences.preference.collectAsState
@@ -137,6 +138,7 @@ object PlayerControlsPreferencesScreen : Screen {
         }
         val audioBottomButtons = remember(audioBottomState) {
             appearancePrefs.parseButtons(audioBottomState, mutableSetOf())
+                .filter { it in audioPlayerButtons }
         }
         val moreSheetButtons = remember(moreSheetState, topRState, bottomRState, bottomLState, portraitBottomState) {
             val manualOrder = appearancePrefs.parseButtons(moreSheetState, mutableSetOf())

@@ -1,13 +1,22 @@
 package xyz.mpv.rex.ui.browser.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import xyz.mpv.rex.preferences.LockedFolderPreferences
+import xyz.mpv.rex.ui.lockedfolder.LockedFolderAuthScreen
+import xyz.mpv.rex.ui.lockedfolder.LockedFolderSetupScreen
+import xyz.mpv.rex.ui.utils.LocalBackStack
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -328,9 +337,28 @@ private fun NormalTopBar(
         }
       }
       if (onSettingsClick != null) {
-        IconButton(
-          onClick = onSettingsClick,
-          modifier = Modifier.padding(horizontal = 2.dp),
+        val lockedFolderPreferences = koinInject<LockedFolderPreferences>()
+        val backstack = LocalBackStack.current
+        val haptic = LocalHapticFeedback.current
+        Box(
+          modifier = Modifier
+            .padding(horizontal = 2.dp)
+            .size(48.dp)
+            .clip(CircleShape)
+            .combinedClickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = androidx.compose.material3.ripple(bounded = false, radius = 20.dp),
+              onClick = onSettingsClick,
+              onLongClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (lockedFolderPreferences.isSetup) {
+                  backstack.add(LockedFolderAuthScreen(destination = "folder"))
+                } else {
+                  backstack.add(LockedFolderSetupScreen(destination = "folder"))
+                }
+              },
+            ),
+          contentAlignment = Alignment.Center,
         ) {
           Icon(
             Icons.Filled.Settings,

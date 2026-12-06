@@ -1459,7 +1459,7 @@ fun RenderPlayerButton(
       }
     }
 
-    PlayerButton.NONE -> { /* Do nothing */
+    PlayerButton.ADD_TO_PLAYLIST, PlayerButton.NONE -> { /* Do nothing */
     }
   }
 }

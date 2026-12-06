@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Gesture
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlayCircle
@@ -304,6 +305,52 @@ object PreferencesScreen : Screen {
                   ) 
                 },
                 onClick = { backstack.add(AudioPreferencesScreen) },
+              )
+            }
+          }
+
+          // Privacy & Security Section
+          item {
+            PreferenceSectionHeader(title = "Privacy & Security")
+          }
+
+          item {
+            val lockedFolderPreferences = org.koin.compose.koinInject<xyz.mpv.rex.preferences.LockedFolderPreferences>()
+            val isSetup = lockedFolderPreferences.isSetup
+            val unlockType = lockedFolderPreferences.unlockType.get()
+            PreferenceCard {
+              Preference(
+                title = { Text(text = "Locked Folder") },
+                summary = {
+                  val statusText = if (isSetup) {
+                    val method = when (unlockType) {
+                      xyz.mpv.rex.preferences.UnlockType.PIN -> "PIN"
+                      xyz.mpv.rex.preferences.UnlockType.PASSWORD -> "Password"
+                      xyz.mpv.rex.preferences.UnlockType.PATTERN -> "Diagram"
+                    }
+                    "Protected with $method • Long-press Settings icon to open"
+                  } else {
+                    "Not configured • Long-press Settings icon to set up"
+                  }
+                  Text(
+                    text = statusText,
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+                icon = {
+                  Icon(
+                    Icons.Outlined.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                  )
+                },
+                onClick = {
+                  if (lockedFolderPreferences.isSetup) {
+                    backstack.add(xyz.mpv.rex.ui.lockedfolder.LockedFolderAuthScreen(destination = "settings"))
+                  } else {
+                    backstack.add(xyz.mpv.rex.ui.lockedfolder.LockedFolderSetupScreen(destination = "settings"))
+                  }
+                },
               )
             }
           }

@@ -6,6 +6,7 @@ import android.provider.MediaStore
 import android.util.Log
 import xyz.mpv.rex.database.entities.PlaybackStateEntity
 import xyz.mpv.rex.database.entities.RecentlyPlayedEntity
+import xyz.mpv.rex.database.repository.LockedFolderRepository
 import xyz.mpv.rex.domain.playbackstate.repository.PlaybackStateRepository
 import xyz.mpv.rex.domain.recentlyplayed.repository.RecentlyPlayedRepository
 import xyz.mpv.rex.preferences.AdvancedPreferences
@@ -34,6 +35,13 @@ class HistoryManager(
 ) {
     companion object {
         private const val TAG = "HistoryManager"
+
+        fun isLockedVaultMedia(filePath: String, launchSource: String?): Boolean =
+            launchSource == "locked_folder" || filePath.contains(LockedFolderRepository.VAULT_DIR_NAME)
+    }
+
+    private val lockedFolderRepository: LockedFolderRepository? by lazy {
+        runCatching { org.koin.core.context.GlobalContext.getOrNull()?.get<LockedFolderRepository>() }.getOrNull()
     }
 
     /**
@@ -105,6 +113,16 @@ class HistoryManager(
     ) {
         if (!advancedPreferences.enableRecentlyPlayed.get()) return
         if (shouldSkipHistory(filePath)) return
+
+        if (isLockedVaultMedia(filePath, launchSource)) {
+            lockedFolderRepository?.recordRecentlyPlayed(
+                vaultPath = filePath,
+                fileName = fileName,
+                duration = duration,
+                isAudio = isAudio,
+            )
+            return
+        }
 
         recentlyPlayedRepository.addRecentlyPlayed(
             filePath, fileName, videoTitle, duration, fileSize,

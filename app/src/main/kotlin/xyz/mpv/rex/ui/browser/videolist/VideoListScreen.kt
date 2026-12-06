@@ -75,6 +75,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import android.widget.Toast
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideoLibrary
 import xyz.mpv.rex.R
@@ -168,6 +169,8 @@ data class VideoListScreen(
     val clipboardManager = LocalClipboardManager.current
     val browserPreferences = koinInject<BrowserPreferences>()
     val playerPreferences = koinInject<PlayerPreferences>()
+    val lockedFolderRepository = koinInject<xyz.mpv.rex.database.repository.LockedFolderRepository>()
+    val lockedFolderPreferences = koinInject<xyz.mpv.rex.preferences.LockedFolderPreferences>()
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val navigationBarHeight = xyz.mpv.rex.ui.browser.LocalNavigationBarHeight.current
 
@@ -432,6 +435,32 @@ data class VideoListScreen(
           if (selectedVideos.isNotEmpty()) {
             add(
               SelectionOverflowAction(
+                icon = Icons.Filled.Lock,
+                label = "Move to Locked Folder",
+                onClick = {
+                  if (!lockedFolderPreferences.isSetup) {
+                    backstack.add(xyz.mpv.rex.ui.lockedfolder.LockedFolderSetupScreen(destination = "folder"))
+                  } else {
+                    movingToPrivateSpace.value = true
+                    coroutineScope.launch {
+                      val moved = lockedFolderRepository.lockVideos(selectedVideos)
+                      movingToPrivateSpace.value = false
+                      selectionManager.clear()
+                      viewModel.setVideosWereDeletedOrMoved()
+                      viewModel.refresh()
+                      if (moved > 0) {
+                        privateSpaceMovedCount.intValue = moved
+                        showPrivateSpaceCompletionDialog.value = true
+                      } else {
+                        Toast.makeText(context, "Could not move selected files", Toast.LENGTH_SHORT).show()
+                      }
+                    }
+                  }
+                },
+              )
+            )
+            add(
+              SelectionOverflowAction(
                 icon = Icons.Filled.ContentCopy,
                 label = context.getString(R.string.copy_video_path),
                 onClick = {
@@ -505,6 +534,32 @@ data class VideoListScreen(
               )
               val selectedVideos = selectionManager.getSelectedItems()
               if (selectedVideos.isNotEmpty()) {
+                add(
+                  SelectionOverflowAction(
+                    icon = Icons.Filled.Lock,
+                    label = "Move to Locked Folder",
+                    onClick = {
+                      if (!lockedFolderPreferences.isSetup) {
+                        backstack.add(xyz.mpv.rex.ui.lockedfolder.LockedFolderSetupScreen(destination = "folder"))
+                      } else {
+                        movingToPrivateSpace.value = true
+                        coroutineScope.launch {
+                          val moved = lockedFolderRepository.lockVideos(selectedVideos)
+                          movingToPrivateSpace.value = false
+                          selectionManager.clear()
+                          viewModel.setVideosWereDeletedOrMoved()
+                          viewModel.refresh()
+                          if (moved > 0) {
+                            privateSpaceMovedCount.intValue = moved
+                            showPrivateSpaceCompletionDialog.value = true
+                          } else {
+                            Toast.makeText(context, "Could not move selected files", Toast.LENGTH_SHORT).show()
+                          }
+                        }
+                      }
+                    },
+                  )
+                )
                 add(
                   SelectionOverflowAction(
                     icon = Icons.Filled.ContentCopy,

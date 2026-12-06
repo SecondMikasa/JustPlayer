@@ -859,9 +859,9 @@
     <string name="remove_from_playlist_action">Remove from Playlist</string>
 
     <!-- Private Space Strings -->
-    <string name="moving_to_private_space">Moving to private space…</string>
-    <string name="moved_to_private_space">Moved to Private Space</string>
-    <string name="moved_to_private_space_desc">Successfully moved %1$d video(s) to private space.\n\nTo access private space, long press on the app name at the top of the main screen.</string>
+    <string name="moving_to_private_space">Moving to Locked Folder…</string>
+    <string name="moved_to_private_space">Moved to Locked Folder</string>
+    <string name="moved_to_private_space_desc">Successfully moved %1$d file(s) to Locked Folder.\n\nTo access the Locked Folder, long press the Settings button at the top right of any screen.</string>
     <string name="save">Save</string>
     <string name="add_network_connection">Add Network Connection</string>
     <string name="edit_network_connection">Edit Network Connection</string>
@@ -1019,6 +1019,7 @@
     <string name="btn_label_sleep_timer">Sleep Timer</string>
     <string name="btn_label_equalizer">Equalizer</string>
     <string name="btn_label_volume">Volume</string>
+    <string name="btn_label_add_to_playlist">Add to Playlist</string>
     <string name="btn_label_mute">Mute</string>
     <string name="btn_label_unmute">Unmute</string>
     <string name="btn_label_none">None</string>

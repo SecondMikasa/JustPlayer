@@ -2,6 +2,7 @@ package xyz.mpv.rex.preferences
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.Segment
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.AspectRatio
@@ -65,19 +66,38 @@ enum class PlayerButton(
   SLEEP_TIMER(Icons.Outlined.Timer),
   EQUALIZER(Icons.Outlined.Tune),
   VOLUME(Icons.AutoMirrored.Outlined.VolumeUp),
+  ADD_TO_PLAYLIST(Icons.AutoMirrored.Outlined.PlaylistAdd),
   NONE(Icons.Outlined.Bookmarks),
 }
 
 /**
  * A list of all buttons that the user can choose from in the customization menu.
- * Excludes NONE (placeholder) and constant buttons (BACK_ARROW, VIDEO_TITLE).
+ * Excludes NONE (placeholder), constant buttons (BACK_ARROW, VIDEO_TITLE), and audio-only actions.
  */
 val allPlayerButtons =
   PlayerButton.values().filter {
     it != PlayerButton.NONE &&
       it != PlayerButton.BACK_ARROW &&
-      it != PlayerButton.VIDEO_TITLE
+      it != PlayerButton.VIDEO_TITLE &&
+      it != PlayerButton.ADD_TO_PLAYLIST
   }
+
+/**
+ * Buttons applicable to the Music Player bottom action bar and More sheet overflow.
+ */
+val audioPlayerButtons =
+  listOf(
+    PlayerButton.EQUALIZER,
+    PlayerButton.SHUFFLE,
+    PlayerButton.REPEAT_MODE,
+    PlayerButton.SLEEP_TIMER,
+    PlayerButton.VOLUME,
+    PlayerButton.PLAYBACK_SPEED,
+    PlayerButton.AB_LOOP,
+    PlayerButton.CUSTOM_SKIP,
+    PlayerButton.CUSTOM_SKIP_BACK,
+    PlayerButton.ADD_TO_PLAYLIST,
+  )
 
 /**
  * Gets the human-readable label for a player button.
@@ -112,5 +132,6 @@ fun getPlayerButtonLabel(button: PlayerButton): String =
     PlayerButton.SLEEP_TIMER -> stringResource(R.string.btn_label_sleep_timer)
     PlayerButton.EQUALIZER -> stringResource(R.string.btn_label_equalizer)
     PlayerButton.VOLUME -> stringResource(R.string.btn_label_volume)
+    PlayerButton.ADD_TO_PLAYLIST -> stringResource(R.string.btn_label_add_to_playlist)
     PlayerButton.NONE -> stringResource(R.string.btn_label_none)
   }

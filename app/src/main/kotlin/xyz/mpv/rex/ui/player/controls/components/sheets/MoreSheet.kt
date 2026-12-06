@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,12 +37,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.automirrored.filled.Segment
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import androidx.compose.material.icons.automirrored.filled.VolumeMute
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOn
@@ -67,6 +70,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -81,6 +85,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,10 +109,12 @@ import xyz.mpv.rex.R
 import xyz.mpv.rex.domain.anime4k.Anime4KManager
 import xyz.mpv.rex.preferences.AdvancedPreferences
 import xyz.mpv.rex.preferences.AppearancePreferences
+import xyz.mpv.rex.preferences.AudioPreferences
 import xyz.mpv.rex.preferences.DecoderPreferences
 import xyz.mpv.rex.preferences.GesturePreferences
 import xyz.mpv.rex.preferences.PlayerButton
 import xyz.mpv.rex.preferences.PlayerPreferences
+import xyz.mpv.rex.preferences.audioPlayerButtons
 import xyz.mpv.rex.preferences.getPlayerButtonLabel
 import xyz.mpv.rex.preferences.preference.collectAsState
 import xyz.mpv.rex.presentation.components.PlayerSheet
@@ -125,6 +132,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -756,7 +764,6 @@ private fun AudioControlsContent(
   val equalizerState by viewModel.equalizerState.collectAsState()
   val shuffleEnabled by viewModel.shuffleEnabled.collectAsState()
   val repeatMode by viewModel.repeatMode.collectAsState()
-  val isMuted by MPVLib.propBoolean["mute"].collectAsState()
   val remainingTime by viewModel.remainingTime.collectAsState()
   val loopA by viewModel.abLoopA.collectAsState()
   val loopB by viewModel.abLoopB.collectAsState()
@@ -765,26 +772,25 @@ private fun AudioControlsContent(
   val isSpeedNonOne by remember(playbackSpeed) {
     derivedStateOf { abs((playbackSpeed ?: 1f) - 1f) > 0.001f }
   }
+  val customSkipDuration by playerPreferences.customSkipDuration.collectAsState()
   val playlist by viewModel.playlistManager.playlist.collectAsState(emptyList())
   val hasPlaylistSupport = playlist.size > 1
 
-  val keepScreenOnWhenPaused by playerPreferences.keepScreenOnWhenPaused.collectAsState()
-  val savePositionOnQuit by playerPreferences.savePositionOnQuit.collectAsState()
-
   val visibleOnDock = remember(audioBottomControlsPref) {
     appearancePreferences.parseButtons(audioBottomControlsPref, mutableSetOf())
+      .filter { it in audioPlayerButtons }
   }
   val audioCandidateButtons = remember {
     listOf(
       PlayerButton.PLAYBACK_SPEED,
       PlayerButton.AB_LOOP,
-      PlayerButton.BOOKMARKS_CHAPTERS,
-      PlayerButton.MORE_OPTIONS,
       PlayerButton.EQUALIZER,
       PlayerButton.SLEEP_TIMER,
       PlayerButton.SHUFFLE,
       PlayerButton.REPEAT_MODE,
-      PlayerButton.VOLUME,
+      PlayerButton.CUSTOM_SKIP,
+      PlayerButton.CUSTOM_SKIP_BACK,
+      PlayerButton.ADD_TO_PLAYLIST,
     )
   }
   val audioOverflowButtons = remember(visibleOnDock, hasPlaylistSupport) {
@@ -910,34 +916,13 @@ private fun AudioControlsContent(
                     else -> "Off"
                   }
                   AudioActionCard(
-                    icon = Icons.AutoMirrored.Filled.Segment,
-                    title = stringResource(R.string.ab_loop_short),
+                    iconText = stringResource(R.string.ab_loop_short),
+                    title = stringResource(R.string.btn_label_ab_loop),
                     subtitle = sub,
                     active = active,
                     onClick = {
                       viewModel.toggleABLoopExpanded()
                       onDismissRequest()
-                    }
-                  )
-                }
-                PlayerButton.BOOKMARKS_CHAPTERS, PlayerButton.CURRENT_CHAPTER -> {
-                  AudioActionCard(
-                    icon = Icons.AutoMirrored.Filled.QueueMusic,
-                    title = "Queue",
-                    subtitle = if (playlist.isNotEmpty()) "${playlist.size} tracks" else "Playlist",
-                    active = false,
-                    onClick = { onShowSheet(Sheets.Playlist) }
-                  )
-                }
-                PlayerButton.MORE_OPTIONS -> {
-                  AudioActionCard(
-                    icon = Icons.Filled.Info,
-                    title = "Song Info",
-                    subtitle = "Audio details",
-                    active = false,
-                    onClick = {
-                      onDismissRequest()
-                      viewModel.showAudioProperties.value = true
                     }
                   )
                 }
@@ -952,7 +937,7 @@ private fun AudioControlsContent(
                 }
                 PlayerButton.SLEEP_TIMER -> {
                   AudioActionCard(
-                    icon = Icons.Filled.Bedtime,
+                    icon = Icons.Outlined.Timer,
                     title = stringResource(R.string.sleep_timer),
                     subtitle = if (remainingTime > 0) DateUtils.formatElapsedTime(remainingTime.toLong()) else "Off",
                     active = remainingTime > 0,
@@ -982,15 +967,35 @@ private fun AudioControlsContent(
                     onClick = { viewModel.cycleRepeatMode() }
                   )
                 }
-                PlayerButton.VOLUME -> {
+                PlayerButton.CUSTOM_SKIP -> {
                   AudioActionCard(
-                    icon = if (isMuted == true) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                    title = stringResource(R.string.btn_label_volume),
-                    subtitle = if (isMuted == true) "Muted" else "Volume",
-                    active = isMuted == true,
+                    icon = Icons.Filled.FastForward,
+                    title = "Skip Forward",
+                    subtitle = "+${customSkipDuration}s",
+                    active = false,
+                    onClick = { viewModel.seekBy(customSkipDuration) },
+                    onLongClick = { onShowSheet(Sheets.CustomSkipDuration) },
+                  )
+                }
+                PlayerButton.CUSTOM_SKIP_BACK -> {
+                  AudioActionCard(
+                    icon = Icons.Filled.FastRewind,
+                    title = "Skip Back",
+                    subtitle = "-${customSkipDuration}s",
+                    active = false,
+                    onClick = { viewModel.seekBy(-customSkipDuration) },
+                    onLongClick = { onShowSheet(Sheets.CustomSkipDuration) },
+                  )
+                }
+                PlayerButton.ADD_TO_PLAYLIST -> {
+                  AudioActionCard(
+                    icon = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                    title = stringResource(R.string.add_to_playlist),
+                    subtitle = "Save to playlist",
+                    active = false,
                     onClick = {
                       onDismissRequest()
-                      viewModel.displayVolumeSlider()
+                      viewModel.showAddToPlaylistDialog.value = true
                     }
                   )
                 }
@@ -1005,50 +1010,189 @@ private fun AudioControlsContent(
       }
     }
 
-    // Quick Settings Card
-    Text(
-      text = "Quick Settings",
-      style = MaterialTheme.typography.labelLarge,
-      fontWeight = FontWeight.SemiBold,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      modifier = Modifier.padding(top = 4.dp, start = 2.dp)
+    // Volume Slider Card (replaces Quick Settings which already live in Settings tab)
+    AudioVolumeCard(
+      viewModel = viewModel,
+      playerPreferences = playerPreferences,
     )
+  }
+}
 
-    Surface(
-      shape = RoundedCornerShape(16.dp),
-      color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-      modifier = Modifier.fillMaxWidth().padding(bottom = MaterialTheme.spacing.small)
+@Composable
+private fun AudioVolumeCard(
+  viewModel: PlayerViewModel,
+  playerPreferences: PlayerPreferences,
+) {
+  val audioPreferences = koinInject<AudioPreferences>()
+  val currentVolume by viewModel.currentVolume.collectAsState()
+  val mpvVolume by MPVLib.propInt["volume"].collectAsState()
+  val isMuted by MPVLib.propBoolean["mute"].collectAsState()
+  val boostCap by audioPreferences.volumeBoostCap.collectAsState()
+  val displayVolumeAsPercentage by playerPreferences.displayVolumeAsPercentage.collectAsState()
+
+  val maxVol = viewModel.maxVolume.coerceAtLeast(1)
+  val currentBoost = ((mpvVolume ?: 100) - 100).coerceAtLeast(0)
+  val showBoost = boostCap > 0 || currentBoost > 0
+  val effBoostCap = maxOf(boostCap, currentBoost)
+  val maxSliderValue = 100f + if (showBoost) effBoostCap.toFloat() else 0f
+
+  val isMpvMuted = isMuted == true || (mpvVolume ?: 100) <= 0
+  val normalPct = (currentVolume.toFloat() / maxVol.toFloat()) * 100f
+  val syncedSliderPos = if (isMpvMuted) {
+    0f
+  } else {
+    (normalPct + if (currentVolume >= maxVol && showBoost) currentBoost.toFloat() else 0f)
+      .coerceIn(0f, maxSliderValue)
+  }
+
+  var isDragging by remember { mutableStateOf(false) }
+  var dragValue by remember { mutableFloatStateOf(syncedSliderPos) }
+  val sliderValue = if (isDragging) dragValue else syncedSliderPos
+
+  val displayPct = sliderValue.roundToInt().coerceIn(0, maxSliderValue.roundToInt())
+  val effectiveIsMuted = if (isDragging) displayPct <= 0 else (isMpvMuted || currentVolume <= 0)
+  val isBoosted = if (isDragging) sliderValue > 100.5f else (currentVolume >= maxVol && currentBoost > 0 && !isMpvMuted)
+
+  val valueText = when {
+    effectiveIsMuted -> if (isMpvMuted && !isDragging) "Muted" else if (displayVolumeAsPercentage) "0%" else "0 / $maxVol"
+    isBoosted -> {
+      val boostAmt = if (isDragging) (sliderValue - 100f).roundToInt().coerceIn(1, effBoostCap) else currentBoost
+      if (displayVolumeAsPercentage) "${100 + boostAmt}%" else "$maxVol (+$boostAmt%)"
+    }
+    else -> {
+      val volSteps = if (isDragging) ((sliderValue / 100f) * maxVol).roundToInt().coerceIn(0, maxVol) else currentVolume
+      if (displayVolumeAsPercentage) "${displayPct.coerceIn(0, 100)}%" else "$volSteps / $maxVol"
+    }
+  }
+
+  val volumeIcon = when {
+    effectiveIsMuted -> Icons.AutoMirrored.Filled.VolumeOff
+    displayPct <= 30 -> Icons.AutoMirrored.Filled.VolumeMute
+    displayPct <= 60 -> Icons.AutoMirrored.Filled.VolumeDown
+    else -> Icons.AutoMirrored.Filled.VolumeUp
+  }
+
+  Text(
+    text = stringResource(R.string.btn_label_volume),
+    style = MaterialTheme.typography.labelLarge,
+    fontWeight = FontWeight.SemiBold,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = Modifier.padding(top = 4.dp, start = 2.dp)
+  )
+
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+    modifier = Modifier.fillMaxWidth().padding(bottom = MaterialTheme.spacing.small)
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-      Column(modifier = Modifier.padding(vertical = 4.dp)) {
-        InteractionSwitch(
-          label = stringResource(R.string.pref_player_keep_screen_on_when_paused_title),
-          description = stringResource(R.string.pref_player_keep_screen_on_when_paused_summary),
-          checked = keepScreenOnWhenPaused,
-          onCheckedChange = { playerPreferences.keepScreenOnWhenPaused.set(it) }
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Surface(
+          shape = CircleShape,
+          color = if (effectiveIsMuted) MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)
+                  else MaterialTheme.colorScheme.surfaceContainerHigh,
+          modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .clickable {
+              if (currentVolume <= 0) {
+                viewModel.changeVolumeTo((viewModel.maxVolume * 0.25f).toInt().coerceAtLeast(1))
+              } else if ((mpvVolume ?: 100) <= 0) {
+                viewModel.changeMPVVolumeTo(100)
+              } else {
+                viewModel.toggleMute()
+              }
+            }
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = volumeIcon,
+              contentDescription = stringResource(R.string.btn_label_volume),
+              tint = if (effectiveIsMuted) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(20.dp)
+            )
+          }
+        }
+        Text(
+          text = stringResource(R.string.btn_label_volume),
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.weight(1f)
         )
-        HorizontalDivider(
-          modifier = Modifier.padding(horizontal = 16.dp),
-          color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
+        Text(
+          text = valueText,
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.Bold,
+          color = if (isBoosted) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
         )
-        InteractionSwitch(
-          label = stringResource(R.string.pref_player_save_position_on_quit),
-          description = stringResource(R.string.pref_player_save_position_on_quit_summary),
-          checked = savePositionOnQuit,
-          onCheckedChange = { playerPreferences.savePositionOnQuit.set(it) }
-        )
+      }
+
+      Slider(
+        value = sliderValue,
+        onValueChange = { newValue ->
+          isDragging = true
+          dragValue = newValue
+          if (newValue <= 100f) {
+            val targetVol = ((newValue / 100f) * maxVol).roundToInt().coerceIn(0, maxVol)
+            viewModel.changeVolumeTo(targetVol)
+            if (newValue > 0f && (mpvVolume ?: 100) <= 0) {
+              viewModel.changeMPVVolumeTo(100)
+            } else if ((mpvVolume ?: 100) > 100) {
+              viewModel.changeMPVVolumeTo(100)
+            }
+          } else {
+            viewModel.changeVolumeTo(maxVol)
+            val targetBoost = (newValue - 100f).roundToInt().coerceIn(0, effBoostCap)
+            viewModel.changeMPVVolumeTo(100 + targetBoost)
+          }
+        },
+        onValueChangeFinished = {
+          isDragging = false
+        },
+        valueRange = 0f..maxSliderValue,
+        modifier = Modifier.fillMaxWidth()
+      )
+
+      if (showBoost) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+          Text(
+            text = "0%",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+          Text(
+            text = "Boost up to ${100 + effBoostCap}%",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isBoosted) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
       }
     }
   }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AudioActionCard(
-  icon: ImageVector,
   title: String,
   subtitle: String,
   active: Boolean = false,
   onClick: () -> Unit,
+  onLongClick: (() -> Unit)? = null,
+  icon: ImageVector? = null,
+  iconText: String? = null,
 ) {
   val surfaceColor = if (active) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
                      else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
@@ -1073,7 +1217,10 @@ private fun AudioActionCard(
       .fillMaxWidth()
       .height(64.dp)
       .clip(RoundedCornerShape(16.dp))
-      .clickable(onClick = onClick)
+      .combinedClickable(
+        onClick = onClick,
+        onLongClick = onLongClick,
+      )
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
@@ -1086,12 +1233,20 @@ private fun AudioActionCard(
         modifier = Modifier.size(38.dp)
       ) {
         Box(contentAlignment = Alignment.Center) {
-          Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier.size(20.dp)
-          )
+          if (iconText != null) {
+            Text(
+              text = iconText,
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+              color = iconTint,
+            )
+          } else if (icon != null) {
+            Icon(
+              imageVector = icon,
+              contentDescription = null,
+              tint = iconTint,
+              modifier = Modifier.size(20.dp)
+            )
+          }
         }
       }
       Column(

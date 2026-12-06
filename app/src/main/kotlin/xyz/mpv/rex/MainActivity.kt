@@ -8,10 +8,13 @@ import androidx.activity.compose.BackHandler
 import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -78,7 +81,7 @@ val LocalUpdateViewModel = staticCompositionLocalOf<UpdateViewModel?> { null }
 /**
  * Main entry point for the application
  */
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
   private val appearancePreferences by inject<AppearancePreferences>()
   private val networkRepository by inject<NetworkRepository>()
   private val miniPlayerStateManager by inject<MiniPlayerStateManager>()
@@ -122,14 +125,34 @@ class MainActivity : ComponentActivity() {
       MpvexTheme {
         Surface {
           val onboardingCompleted by appearancePreferences.onboardingCompleted.collectAsState()
-          if (!onboardingCompleted) {
-            OnboardingScreen(
-              onFinished = {
-                appearancePreferences.onboardingCompleted.set(true)
-              }
-            )
-          } else {
-            Navigator()
+          AnimatedContent(
+            targetState = onboardingCompleted,
+            transitionSpec = {
+              (
+                fadeIn(animationSpec = tween(420, easing = FastOutSlowInEasing)) +
+                  scaleIn(
+                    initialScale = 0.96f,
+                    animationSpec = tween(420, easing = FastOutSlowInEasing),
+                  )
+                ) togetherWith (
+                fadeOut(animationSpec = tween(300, easing = FastOutSlowInEasing)) +
+                  scaleOut(
+                    targetScale = 1.04f,
+                    animationSpec = tween(300, easing = FastOutSlowInEasing),
+                  )
+                )
+            },
+            label = "onboarding_transition",
+          ) { completed ->
+            if (!completed) {
+              OnboardingScreen(
+                onFinished = {
+                  appearancePreferences.onboardingCompleted.set(true)
+                },
+              )
+            } else {
+              Navigator()
+            }
           }
         }
       }
@@ -194,7 +217,7 @@ class MainActivity : ComponentActivity() {
 
     // Conditionally initialize update feature based on build config
     val updateViewModel: UpdateViewModel? = if (BuildConfig.ENABLE_UPDATE_FEATURE) {
-      viewModel(context as ComponentActivity)
+      viewModel(context as FragmentActivity)
     } else {
       null
     }

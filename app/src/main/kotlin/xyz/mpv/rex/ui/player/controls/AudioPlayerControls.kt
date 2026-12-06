@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -88,7 +89,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
-import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
@@ -106,9 +106,9 @@ import androidx.compose.material.icons.filled.ShuffleOn
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.outlined.Timer
 import android.widget.Toast
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -161,6 +161,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
@@ -176,6 +177,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import kotlinx.coroutines.coroutineScope
 import androidx.compose.material.icons.filled.Audiotrack
 import xyz.mpv.rex.preferences.PlayerButton
+import xyz.mpv.rex.preferences.audioPlayerButtons
 import xyz.mpv.rex.R
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.VolumeOff
@@ -235,18 +237,17 @@ import kotlin.math.sqrt
 /**
  * Now Playing screen for audio-only media.
  *
- * UI matches the existing audio player layout:
+ * UI layout:
  *  ┌─────────────────────────────────┐
- *  │  ‹  │  Now Playing  │  ⓘ        │
+ *  │  ‹     Now Playing          ⓘ   │
  *  │                                 │
- *  │   [Cover art / wireframe sphere]│
+ *  │   [Cover art / visualizer]      │
  *  │                                 │
- *  │  Title                          │
+ *  │  Title                       ≡  │
  *  │  Artist                         │
- *  │  Track N/M  · ⏱1.00x · A·B  ≡+ │
  *  │  ───── seekbar ──────────────── │
- *  │  |◄   ◄◄   ▶   ▶▶   ►|         │
- *  │  [  EQ  shuf  rpt  spd  ⏱  ≡ ] │
+ *  │  |◄      [ ▶ Play / Pause ]  ►| │
+ *  │  [  customizable bottom bar ] ⋮ │
  *  └─────────────────────────────────┘
  */
 @OptIn(
@@ -296,16 +297,17 @@ fun AudioPlayerControls(
   val currentArtwork = artwork
   val artworkResolved = true // extracted eagerly in VM/Activity
 
-  // ── Playlist ─────────────────────────────────────────────────────────────
-  val hasPlaylist  = viewModel.hasPlaylistSupport()
-  val hasNext      = hasPlaylist && viewModel.hasNext()
-  val hasPrevious  = hasPlaylist && viewModel.hasPrevious()
-  val playlistInfo = if (hasPlaylist) viewModel.getPlaylistInfo() else null
-
   // ── Preferences ──────────────────────────────────────────────────────────
   val playerPrefs      = koinInject<PlayerPreferences>()
   val audioPrefs       = koinInject<AudioPreferences>()
   val appearancePrefs  = koinInject<AppearancePreferences>()
+
+  // ── Playlist ─────────────────────────────────────────────────────────────
+  val playlist     by viewModel.playlistManager.playlist.collectAsState()
+  val playlistMode by playerPrefs.playlistMode.collectAsState()
+  val hasPlaylist  = remember(playlist, playlistMode) { viewModel.hasPlaylistSupport() }
+  val hasNext      = hasPlaylist && viewModel.hasNext()
+  val hasPrevious  = hasPlaylist && viewModel.hasPrevious()
   val seekbarStyle     by appearancePrefs.seekbarStyle.collectAsState()
   val hideButtonsBackground by appearancePrefs.hidePlayerButtonsBackground.collectAsState()
   val enableGlass      by appearancePrefs.enableGlassPlayerControls.collectAsState()
@@ -424,11 +426,22 @@ fun AudioPlayerControls(
     label = "artCornerRadius",
   )
 
-  val isCircularContainer = (displayVisualizer && !isRectangularVisualizer) || (currentArtwork == null)
+  val backgroundColor = MaterialTheme.colorScheme.background
+  val isLight = backgroundColor.luminance() > 0.5f
+
+  val isCircularContainer = if (displayVisualizer) {
+    !isRectangularVisualizer
+  } else {
+    currentArtwork == null
+  }
   val coverShape = if (isCircularContainer) CircleShape else RoundedCornerShape(artCornerRadius)
   val isStandbyMode by viewModel.isAudioStandbyMode.collectAsState()
   val artElevation by animateDpAsState(
-    targetValue = if (isPaused) 6.dp else 14.dp,
+    targetValue = when {
+      isStandbyMode -> 0.dp
+      isLight -> if (isPaused) 2.dp else 4.dp
+      else -> if (isPaused) 6.dp else 14.dp
+    },
     animationSpec = spring(
       dampingRatio = Spring.DampingRatioNoBouncy,
       stiffness = Spring.StiffnessMediumLow,
@@ -472,7 +485,7 @@ fun AudioPlayerControls(
   val onOpenSheet: (Sheets) -> Unit = { viewModel.sheetShown.value = it }
   val onOpenPanel: (Panels) -> Unit = { viewModel.panelShown.value = it }
 
-  var showAddToPlaylistDialog by remember { mutableStateOf(false) }
+  val showAddToPlaylistDialog by viewModel.showAddToPlaylistDialog.collectAsState()
 
   val gesturePreferences = koinInject<GesturePreferences>()
   val swipeDownEnabled by gesturePreferences.swipeDownToDismissAudio.collectAsState()
@@ -660,8 +673,6 @@ fun AudioPlayerControls(
   // Show the system status bar and navigation bar while the audio player is visible,
   // and restore the video-player fullscreen state when it is disposed.
   val view = LocalView.current
-  val backgroundColor = MaterialTheme.colorScheme.background
-  val isLight = backgroundColor.luminance() > 0.5f
 
   DisposableEffect(view, activity, isLight) {
     val window = activity.window
@@ -778,39 +789,24 @@ fun AudioPlayerControls(
             .fillMaxHeight(),
           contentAlignment = Alignment.Center
         ) {
-          Box(
+          AudioArtworkContainer(
+            coverShape = coverShape,
+            artScale = artScale,
+            rotationZ = if (isCircularContainer && !displayVisualizer) vinylRotation.value else 0f,
+            artElevation = artElevation,
+            isStandbyMode = isStandbyMode,
+            isLight = isLight,
+            displayVisualizer = displayVisualizer,
+            artworkResolved = artworkResolved,
+            paused = paused == true,
+            visualizerStyle = visualizerStyle,
+            bands = bandState,
+            currentArtwork = currentArtwork,
+            gestureModifier = if (!isStandbyMode) artworkGestureModifier else Modifier,
             modifier = Modifier
               .fillMaxHeight(0.88f)
-              .aspectRatio(1f)
-              .graphicsLayer {
-                scaleX = artScale
-                scaleY = artScale
-                rotationZ = if (isCircularContainer && !displayVisualizer) vinylRotation.value else 0f
-                this.shadowElevation = if (isStandbyMode) 0f else artElevation.toPx()
-                this.shape = coverShape
-                this.clip = true
-              }
-              .clip(coverShape),
-          ) {
-            Box(
-              modifier = Modifier
-                .fillMaxSize()
-                .then(if (!isStandbyMode) artworkGestureModifier else Modifier),
-            ) {
-              if (displayVisualizer) {
-                if (artworkResolved) {
-                  AnimatedMusicBlob(
-                    paused = paused == true,
-                    style = visualizerStyle,
-                    bands = bandState,
-                    modifier = Modifier.fillMaxSize(),
-                  )
-                }
-              } else {
-                AudioCoverArt(currentArtwork)
-              }
-            }
-          }
+              .aspectRatio(1f),
+          )
         }
 
         Spacer(modifier = Modifier.width(24.dp))
@@ -837,92 +833,17 @@ fun AudioPlayerControls(
             )
           }
 
-          // Title & artist + Share & Add to Playlist row
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-              Text(
-                text = mediaTitle,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = if (isStandbyMode) Color.White else MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-              Spacer(modifier = Modifier.height(4.dp))
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                if (!artist.isNullOrBlank()) {
-                  Text(
-                    text = artist,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (isStandbyMode) Color.White.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                  )
-                }
-                if (hasPlaylist && playlistInfo != null) {
-                  Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                    modifier = Modifier
-                      .clip(RoundedCornerShape(10.dp))
-                      .clickable { onOpenSheet(Sheets.Playlist) },
-                  ) {
-                    Row(
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                      Icon(
-                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                        contentDescription = "Queue",
-                        modifier = Modifier.size(13.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                      )
-                      Text(
-                        text = "Track $playlistInfo",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                      )
-                    }
-                  }
-                }
-              }
-            }
-
-            AnimatedVisibility(
-              visible = !isStandbyMode,
-              enter = fadeIn(),
-              exit = fadeOut(),
-            ) {
-              // Add to playlist button
-              Surface(
-                shape = CircleShape,
-                color = buttonContainerColor,
-                modifier = Modifier
-                  .size(38.dp)
-                  .clip(CircleShape)
-                  .clickable { showAddToPlaylistDialog = true },
-              ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
-                    contentDescription = "Add to playlist",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(20.dp),
-                  )
-                }
-              }
-            }
-          }
+          // Title & artist + Queue button row
+          AudioTitleAndQueueRow(
+            mediaTitle = mediaTitle,
+            artist = artist,
+            isStandbyMode = isStandbyMode,
+            hasPlaylist = hasPlaylist,
+            buttonContainerColor = buttonContainerColor,
+            queueButtonSize = 38.dp,
+            queueIconSize = 20.dp,
+            onOpenQueue = { onOpenSheet(Sheets.Playlist) },
+          )
 
           // Seekbar
           SeekbarWithTimers(
@@ -1075,43 +996,25 @@ fun AudioPlayerControls(
         )
 
         // ── Cover art / Visualizer (prominent 92% width) ──
-        Surface(
+        AudioArtworkContainer(
+          coverShape = coverShape,
+          artScale = artScale,
+          rotationZ = if (isCircularContainer && !displayVisualizer) vinylRotation.value else 0f,
+          artElevation = artElevation,
+          isStandbyMode = isStandbyMode,
+          isLight = isLight,
+          displayVisualizer = displayVisualizer,
+          artworkResolved = artworkResolved,
+          paused = paused == true,
+          visualizerStyle = visualizerStyle,
+          bands = bandState,
+          currentArtwork = currentArtwork,
+          gestureModifier = if (!isStandbyMode) artworkGestureModifier else Modifier,
           modifier = Modifier
             .fillMaxWidth(0.92f)
             .aspectRatio(1f)
-            .align(Alignment.CenterHorizontally)
-            .graphicsLayer {
-              scaleX = artScale
-              scaleY = artScale
-              rotationZ = if (isCircularContainer && !displayVisualizer) vinylRotation.value else 0f
-              this.shadowElevation = if (isStandbyMode) 0f else artElevation.toPx()
-              this.shape = coverShape
-              this.clip = true
-            }
-            .clip(coverShape),
-          shape = coverShape,
-          shadowElevation = if (isStandbyMode) 0.dp else artElevation,
-          color = Color.Transparent,
-        ) {
-          Box(
-            modifier = Modifier
-              .fillMaxSize()
-              .then(if (!isStandbyMode) artworkGestureModifier else Modifier),
-          ) {
-            if (displayVisualizer) {
-              if (artworkResolved) {
-                AnimatedMusicBlob(
-                  paused = paused == true,
-                  style = visualizerStyle,
-                  bands = bandState,
-                  modifier = Modifier.fillMaxSize(),
-                )
-              }
-            } else {
-              AudioCoverArt(currentArtwork)
-            }
-          }
-        }
+            .align(Alignment.CenterHorizontally),
+        )
 
         AudioResumePlaybackSection(
           viewModel = viewModel,
@@ -1124,94 +1027,17 @@ fun AudioPlayerControls(
             .then(if (!isStandbyMode) generalSwipeDownModifier else Modifier),
         )
 
-        // ── Title / artist + Share & Add to Playlist row ──
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Column(
-            modifier = Modifier.weight(1f).padding(end = 12.dp)
-          ) {
-            Text(
-              text = mediaTitle,
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
-              color = if (isStandbyMode) Color.White else MaterialTheme.colorScheme.onBackground,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              if (!artist.isNullOrBlank()) {
-                Text(
-                  text = artist,
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = if (isStandbyMode) Color.White.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.weight(1f, fill = false),
-                )
-              }
-              if (hasPlaylist && playlistInfo != null) {
-                Surface(
-                  shape = RoundedCornerShape(10.dp),
-                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                  modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onOpenSheet(Sheets.Playlist) },
-                ) {
-                  Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                  ) {
-                    Icon(
-                      imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                      contentDescription = "Queue",
-                      modifier = Modifier.size(13.dp),
-                      tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                      text = "Track $playlistInfo",
-                      style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                      color = MaterialTheme.colorScheme.onSurface,
-                    )
-                  }
-                }
-              }
-            }
-          }
-
-          AnimatedVisibility(
-            visible = !isStandbyMode,
-            enter = fadeIn(),
-            exit = fadeOut(),
-          ) {
-            // Add to playlist button
-            Surface(
-              shape = CircleShape,
-              color = buttonContainerColor,
-              modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .clickable { showAddToPlaylistDialog = true },
-            ) {
-              Box(contentAlignment = Alignment.Center) {
-                Icon(
-                  imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
-                  contentDescription = "Add to playlist",
-                  tint = MaterialTheme.colorScheme.onSurface,
-                  modifier = Modifier.size(21.dp),
-                )
-              }
-            }
-          }
-        }
+        // ── Title / artist + Queue button row ──
+        AudioTitleAndQueueRow(
+          mediaTitle = mediaTitle,
+          artist = artist,
+          isStandbyMode = isStandbyMode,
+          hasPlaylist = hasPlaylist,
+          buttonContainerColor = buttonContainerColor,
+          queueButtonSize = 40.dp,
+          queueIconSize = 21.dp,
+          onOpenQueue = { onOpenSheet(Sheets.Playlist) },
+        )
 
         Spacer(modifier = Modifier.weight(0.7f).heightIn(min = 14.dp, max = 28.dp))
 
@@ -1373,7 +1199,7 @@ fun AudioPlayerControls(
     panelShown = panelShown,
     onOpenPanel = onOpenPanel,
     showAddToPlaylistDialog = showAddToPlaylistDialog,
-    onDismissAddToPlaylistDialog = { showAddToPlaylistDialog = false },
+    onDismissAddToPlaylistDialog = { viewModel.showAddToPlaylistDialog.value = false },
     mediaTitle = mediaTitle,
     artist = activeArtist,
     currentPath = currentPath,
@@ -1421,6 +1247,71 @@ private fun themedBarColor(base: Color, onSurface: Color, overall: Float): Color
   )
 }
 
+@Composable
+private fun AudioArtworkContainer(
+  coverShape: Shape,
+  artScale: Float,
+  rotationZ: Float,
+  artElevation: Dp,
+  isStandbyMode: Boolean,
+  isLight: Boolean,
+  displayVisualizer: Boolean,
+  artworkResolved: Boolean,
+  paused: Boolean,
+  visualizerStyle: MusicVisualizerStyle,
+  bands: BandState,
+  currentArtwork: Bitmap?,
+  gestureModifier: Modifier,
+  modifier: Modifier = Modifier,
+) {
+  val shadowColor = if (isLight) Color.Black.copy(alpha = 0.18f) else Color.Black
+  val borderModifier = if (isStandbyMode) {
+    Modifier
+  } else {
+    val borderColor = if (isLight) {
+      if (displayVisualizer) {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+      } else {
+        MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f)
+      }
+    } else {
+      Color.White.copy(alpha = 0.08f)
+    }
+    Modifier.border(width = 0.75.dp, color = borderColor, shape = coverShape)
+  }
+
+  Box(
+    modifier = modifier
+      .graphicsLayer {
+        scaleX = artScale
+        scaleY = artScale
+        this.rotationZ = rotationZ
+        this.shadowElevation = if (isStandbyMode) 0f else artElevation.toPx()
+        this.ambientShadowColor = shadowColor
+        this.spotShadowColor = shadowColor
+        this.shape = coverShape
+        this.clip = true
+      }
+      .clip(coverShape)
+      .then(borderModifier)
+      .then(gestureModifier),
+  ) {
+    if (displayVisualizer) {
+      if (artworkResolved) {
+        AnimatedMusicBlob(
+          paused = paused,
+          style = visualizerStyle,
+          bands = bands,
+          isStandbyMode = isStandbyMode,
+          modifier = Modifier.fillMaxSize(),
+        )
+      }
+    } else {
+      AudioCoverArt(currentArtwork)
+    }
+  }
+}
+
 /**
  * Modern Material 3 music visualizers:
  * 1. Radial spectrum: bars arranged in a circle around center core, peak-hold caps, pulsing core.
@@ -1434,14 +1325,17 @@ fun AnimatedMusicBlob(
   bands: BandState,
   modifier: Modifier = Modifier,
   style: MusicVisualizerStyle = MusicVisualizerStyle.RADIAL_SPECTRUM,
+  isStandbyMode: Boolean = false,
 ) {
   val primaryColor = MaterialTheme.colorScheme.primary
   val tertiaryColor = MaterialTheme.colorScheme.tertiary
   val secondaryColor = MaterialTheme.colorScheme.secondary
   val surfaceVariant = MaterialTheme.colorScheme.surfaceVariant
   val surface = MaterialTheme.colorScheme.surface
+  val surfaceContainerLow = MaterialTheme.colorScheme.surfaceContainerLow
   val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
   val onSurface = MaterialTheme.colorScheme.onSurface
+  val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
 
   val pausedScale by animateFloatAsState(
     targetValue = if (paused) 0.95f else 1f,
@@ -1461,13 +1355,20 @@ fun AnimatedMusicBlob(
 
   val oscPath = remember { Path() }
 
+  val baseBackground = when {
+    isStandbyMode -> Color.Black
+    isLight -> surfaceContainerLow
+    else -> surface.copy(alpha = 0.92f)
+  }
+
   Box(
     modifier = modifier
+      .background(baseBackground)
       .background(
         Brush.radialGradient(
           colors = listOf(
-            primaryColor.copy(alpha = 0.12f + bands.bass * 0.08f),
-            surface.copy(alpha = 0.95f),
+            primaryColor.copy(alpha = (if (isLight) 0.08f else 0.14f) + bands.bass * 0.08f),
+            Color.Transparent,
           )
         )
       ),
@@ -2142,7 +2043,7 @@ private fun RotatingVinylDisc(
   ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
       val center = Offset(size.width / 2f, size.height / 2f)
-      val radius = (kotlin.math.min(size.width, size.height) / 2f) * 0.96f
+      val radius = kotlin.math.min(size.width, size.height) / 2f
 
       // ── 1. Vinyl Body: Anisotropic lighting with authentic dual specular cones ──
       val vinylGradient = Brush.sweepGradient(
@@ -2430,7 +2331,7 @@ private fun AudioCoverArt(
     Box(
       modifier = Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f)),
+        .background(Color.Transparent),
       contentAlignment = Alignment.Center,
     ) {
       RotatingVinylDisc(
@@ -2623,7 +2524,7 @@ private fun AudioTopBar(
       color = MaterialTheme.colorScheme.onSurface,
     )
 
-    // Right: Song Info button (Queue button removed as already beside album artist)
+    // Right: Song Info button
     Surface(
       shape = CircleShape,
       color = buttonContainerColor,
@@ -2645,6 +2546,69 @@ private fun AudioTopBar(
 }
 
 @Composable
+private fun AudioTitleAndQueueRow(
+  mediaTitle: String,
+  artist: String?,
+  isStandbyMode: Boolean,
+  hasPlaylist: Boolean,
+  buttonContainerColor: Color,
+  queueButtonSize: Dp,
+  queueIconSize: Dp,
+  onOpenQueue: () -> Unit,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.SpaceBetween,
+  ) {
+    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+      Text(
+        text = mediaTitle,
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+        color = if (isStandbyMode) Color.White else MaterialTheme.colorScheme.onBackground,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      if (!artist.isNullOrBlank()) {
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+          text = artist,
+          style = MaterialTheme.typography.bodyMedium,
+          color = if (isStandbyMode) Color.White.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+
+    AnimatedVisibility(
+      visible = !isStandbyMode && hasPlaylist,
+      enter = fadeIn(),
+      exit = fadeOut(),
+    ) {
+      Surface(
+        shape = CircleShape,
+        color = buttonContainerColor,
+        modifier = Modifier
+          .size(queueButtonSize)
+          .clip(CircleShape)
+          .clickable(onClick = onOpenQueue),
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+            contentDescription = "Queue",
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(queueIconSize),
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
 private fun AudioBottomBar(
   viewModel: PlayerViewModel,
   onOpenSheet: (Sheets) -> Unit,
@@ -2657,6 +2621,7 @@ private fun AudioBottomBar(
   val audioBottomControlsPref by appearancePrefs.audioBottomControls.collectAsState()
   val audioBottomButtons = remember(audioBottomControlsPref) {
     appearancePrefs.parseButtons(audioBottomControlsPref, mutableSetOf())
+      .filter { it in audioPlayerButtons }
   }
 
   val equalizerState by viewModel.equalizerState.collectAsState()
@@ -2748,7 +2713,7 @@ private fun AudioBottomBar(
             }
             PlayerButton.SLEEP_TIMER -> {
               ActionBarButton(
-                icon = { Icon(Icons.Filled.Bedtime, contentDescription = stringResource(R.string.btn_label_sleep_timer), modifier = Modifier.size(22.dp)) },
+                icon = { Icon(Icons.Outlined.Timer, contentDescription = stringResource(R.string.btn_label_sleep_timer), modifier = Modifier.size(22.dp)) },
                 active = sleepTimerTimeRemaining > 0,
                 onClick = { onOpenSheet(Sheets.SleepTimer) },
                 shape = segmentShape,
@@ -2800,7 +2765,7 @@ private fun AudioBottomBar(
               ActionBarButton(
                 icon = {
                   Text(
-                    text = "AB",
+                    text = stringResource(R.string.ab_loop_short),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                   )
                 },
@@ -2833,31 +2798,11 @@ private fun AudioBottomBar(
                 inactiveColor = buttonContainerColor,
               )
             }
-            PlayerButton.AUDIO_TRACK -> {
+            PlayerButton.ADD_TO_PLAYLIST -> {
               ActionBarButton(
-                icon = { Icon(Icons.Filled.Audiotrack, contentDescription = stringResource(R.string.btn_label_audio), modifier = Modifier.size(22.dp)) },
+                icon = { Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = stringResource(R.string.btn_label_add_to_playlist), modifier = Modifier.size(22.dp)) },
                 active = false,
-                onClick = { onOpenSheet(Sheets.AudioTracks) },
-                shape = segmentShape,
-                modifier = buttonModifier,
-                inactiveColor = buttonContainerColor,
-              )
-            }
-            PlayerButton.MORE_OPTIONS -> {
-              ActionBarButton(
-                icon = { Icon(Icons.Filled.Info, contentDescription = stringResource(R.string.btn_label_more), modifier = Modifier.size(22.dp)) },
-                active = false,
-                onClick = { viewModel.showAudioProperties.value = true },
-                shape = segmentShape,
-                modifier = buttonModifier,
-                inactiveColor = buttonContainerColor,
-              )
-            }
-            PlayerButton.BOOKMARKS_CHAPTERS, PlayerButton.CURRENT_CHAPTER -> {
-              ActionBarButton(
-                icon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = stringResource(R.string.btn_label_bookmarks), modifier = Modifier.size(22.dp)) },
-                active = false,
-                onClick = { onOpenSheet(Sheets.Playlist) },
+                onClick = { viewModel.showAddToPlaylistDialog.value = true },
                 shape = segmentShape,
                 modifier = buttonModifier,
                 inactiveColor = buttonContainerColor,

@@ -569,6 +569,45 @@ val MIGRATION_17_18 = object : Migration(17, 18) {
   }
 }
 
+val MIGRATION_18_19 = object : Migration(18, 19) {
+  override fun migrate(db: SupportSQLiteDatabase) {
+    db.execSQL(
+      """
+      CREATE TABLE IF NOT EXISTS `locked_media` (
+        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+        `vaultPath` TEXT NOT NULL,
+        `originalPath` TEXT NOT NULL,
+        `displayName` TEXT NOT NULL,
+        `mediaType` TEXT NOT NULL,
+        `duration` INTEGER NOT NULL,
+        `fileSize` INTEGER NOT NULL,
+        `width` INTEGER NOT NULL,
+        `height` INTEGER NOT NULL,
+        `mimeType` TEXT NOT NULL,
+        `artist` TEXT NOT NULL,
+        `album` TEXT NOT NULL,
+        `dateAdded` INTEGER NOT NULL,
+        `dateLocked` INTEGER NOT NULL
+      )
+      """.trimIndent()
+    )
+    db.execSQL(
+      """
+      CREATE TABLE IF NOT EXISTS `locked_recently_played` (
+        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+        `mediaId` INTEGER NOT NULL,
+        `vaultPath` TEXT NOT NULL,
+        `displayName` TEXT NOT NULL,
+        `isAudio` INTEGER NOT NULL,
+        `duration` INTEGER NOT NULL,
+        `lastPosition` INTEGER NOT NULL,
+        `timestamp` INTEGER NOT NULL
+      )
+      """.trimIndent()
+    )
+  }
+}
+
 val DatabaseModule =
   module {
     single<Json> {
@@ -583,7 +622,7 @@ val DatabaseModule =
       Room
         .databaseBuilder(context, MpvExDatabase::class.java, "mpvex.db")
         .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)
         .fallbackToDestructiveMigration(false) // This is now safe
         .build()
     }
@@ -628,6 +667,15 @@ val DatabaseModule =
     single {
       PlaylistRepository(
         playlistDao = get<MpvExDatabase>().playlistDao(),
+      )
+    }
+
+    single {
+      val db = get<MpvExDatabase>()
+      xyz.mpv.rex.database.repository.LockedFolderRepository(
+        context = androidContext(),
+        lockedMediaDao = db.lockedMediaDao(),
+        lockedRecentlyPlayedDao = db.lockedRecentlyPlayedDao(),
       )
     }
   }

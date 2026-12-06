@@ -852,6 +852,15 @@ object SearchablePreferences {
                 category = "About",
                 screen = AboutScreen,
             ))
+
+            // Privacy & Security (Locked Folder)
+            add(SearchablePreference(
+                title = "Locked Folder",
+                summary = "PIN, password, diagram pattern, fingerprint & face unlock",
+                keywords = listOf("locked", "hidden", "vault", "private", "pin", "password", "pattern", "diagram", "biometric", "fingerprint", "face", "security", "privacy"),
+                category = "Privacy & Security",
+                screen = LockedFolderPreferencesScreen,
+            ))
         }
     }
 

@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MusicNote
@@ -55,6 +56,7 @@ import xyz.mpv.rex.ui.browser.miniplayer.MiniPlayerStateManager
 import xyz.mpv.rex.ui.browser.miniplayer.MiniPlayerState
 import xyz.mpv.rex.ui.browser.components.BrowserBottomBar
 import xyz.mpv.rex.ui.browser.components.BrowserTopBar
+import xyz.mpv.rex.ui.browser.components.SelectionOverflowAction
 import xyz.mpv.rex.ui.browser.dialogs.*
 import xyz.mpv.rex.ui.browser.playlist.PlaylistScreen
 import xyz.mpv.rex.ui.browser.selection.rememberSelectionManager
@@ -317,6 +319,35 @@ object MusicLibraryScreen : Screen {
               } else {
                 selectionManager.isSingleSelection
               },
+              selectionOverflowActions = if (isSongSelection) {
+                val lockedFolderRepository = koinInject<xyz.mpv.rex.database.repository.LockedFolderRepository>()
+                val lockedFolderPreferences = koinInject<xyz.mpv.rex.preferences.LockedFolderPreferences>()
+                val selectedSongs = selectionManager.getSelectedItems()
+                if (selectedSongs.isNotEmpty()) {
+                  listOf(
+                    SelectionOverflowAction(
+                      icon = Icons.Filled.Lock,
+                      label = "Move to Locked Folder",
+                      onClick = {
+                        if (!lockedFolderPreferences.isSetup) {
+                          backstack.add(xyz.mpv.rex.ui.lockedfolder.LockedFolderSetupScreen(destination = "folder"))
+                        } else {
+                          coroutineScope.launch {
+                            val moved = lockedFolderRepository.lockVideos(selectedSongs)
+                            selectionManager.clear()
+                            viewModel.refresh()
+                            android.widget.Toast.makeText(
+                              context,
+                              if (moved > 0) "Moved $moved audio file(s) to Locked Folder" else "Could not move selected files",
+                              android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                          }
+                        }
+                      },
+                    )
+                  )
+                } else emptyList()
+              } else emptyList(),
             )
           }
 

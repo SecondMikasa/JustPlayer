@@ -5,6 +5,8 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import xyz.mpv.rex.database.converters.NetworkProtocolConverter
 import xyz.mpv.rex.database.dao.HybridMediaDao
+import xyz.mpv.rex.database.dao.LockedMediaDao
+import xyz.mpv.rex.database.dao.LockedRecentlyPlayedDao
 import xyz.mpv.rex.database.dao.NetworkConnectionDao
 import xyz.mpv.rex.database.dao.PlaybackStateDao
 import xyz.mpv.rex.database.dao.PlaylistDao
@@ -12,6 +14,8 @@ import xyz.mpv.rex.database.dao.RecentlyPlayedDao
 import xyz.mpv.rex.database.dao.VideoMetadataDao
 import xyz.mpv.rex.database.entities.HybridMediaEntity
 import xyz.mpv.rex.database.entities.HybridMediaRootEntity
+import xyz.mpv.rex.database.entities.LockedMediaEntity
+import xyz.mpv.rex.database.entities.LockedRecentlyPlayedEntity
 import xyz.mpv.rex.database.entities.PlaybackStateEntity
 import xyz.mpv.rex.database.entities.PlaylistEntity
 import xyz.mpv.rex.database.entities.PlaylistItemEntity
@@ -29,8 +33,10 @@ import xyz.mpv.rex.domain.network.NetworkConnection
     PlaylistItemEntity::class,
     HybridMediaEntity::class,
     HybridMediaRootEntity::class,
+    LockedMediaEntity::class,
+    LockedRecentlyPlayedEntity::class,
   ],
-  version = 18,
+  version = 19,
   exportSchema = true,
 )
 @TypeConverters(NetworkProtocolConverter::class)
@@ -46,4 +52,8 @@ abstract class MpvExDatabase : RoomDatabase() {
   abstract fun playlistDao(): PlaylistDao
 
   abstract fun hybridMediaDao(): HybridMediaDao
+
+  abstract fun lockedMediaDao(): LockedMediaDao
+
+  abstract fun lockedRecentlyPlayedDao(): LockedRecentlyPlayedDao
 }

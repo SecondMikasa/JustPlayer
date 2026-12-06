@@ -166,6 +166,7 @@ class PlayerViewModel(
 
   val isAudioStandbyMode = MutableStateFlow(false)
   val showAudioProperties = MutableStateFlow(false)
+  val showAddToPlaylistDialog = MutableStateFlow(false)
 
   private val _isLoading = MutableStateFlow(true)
   val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
